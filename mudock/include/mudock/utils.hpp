@@ -42,7 +42,11 @@ constexpr void constexpr_switch_bucket(F&& f, T value, V* values) {
 #else
   #define MUDOCK_PRAGMA_NOUNROLL _Pragma("nounroll")
 #endif
-#if defined(MUDOCK_UNROLL_NONE)
+#if defined(MUDOCK_DISABLE_UNROLL)
+  // Leave the loop untouched so each backend compiler can choose its strategy.
+  #define MUDOCK_PRAGMA_UNROLL(...)
+  #define MUDOCK_PRAGMA_TEMPLATE_UNROLL(...)
+#elif defined(MUDOCK_UNROLL_NONE)
   #define MUDOCK_PRAGMA_UNROLL(...) MUDOCK_PRAGMA_NOUNROLL
   #define MUDOCK_PRAGMA_TEMPLATE_UNROLL(...) MUDOCK_PRAGMA_NOUNROLL
 #elif defined(MUDOCK_UNROLL_HINT)
