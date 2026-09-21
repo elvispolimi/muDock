@@ -121,8 +121,8 @@ namespace mudock {
               // Do not let NaN reach the integer grid indices below.
               elect_total_trilinear += EINTCLAMP;
               emap_total_trilinear += EINTCLAMP;
-            } else if (coord_tex[0] <= minimum[0] || coord_tex[0] >= maximum[0] || coord_tex[1] <= minimum[1] ||
-                coord_tex[1] >= maximum[1] || coord_tex[2] <= minimum[2] || coord_tex[2] >= maximum[2]) {
+            } else if (coord_tex[0] < minimum[0] || coord_tex[0] > maximum[0] || coord_tex[1] < minimum[1] ||
+                coord_tex[1] > maximum[1] || coord_tex[2] < minimum[2] || coord_tex[2] > maximum[2]) {
               // Is outside
               const auto diff_x          = coord_tex[0] - center[0];
               const auto diff_y          = coord_tex[1] - center[1];
@@ -142,6 +142,12 @@ namespace mudock {
               // Trilinear interpolation reads the current cell and its
               // +x/+y/+z neighbours. A coordinate on the last grid point
               // would otherwise read one element past the map.
+              const fp_type max_u = static_cast<fp_type>(last_cell_x + 1);
+              const fp_type max_v = static_cast<fp_type>(last_cell_y + 1);
+              const fp_type max_w = static_cast<fp_type>(last_cell_z + 1);
+              coord_tex[0] = sycl::min(sycl::max(coord_tex[0], fp_type{0}), max_u);
+              coord_tex[1] = sycl::min(sycl::max(coord_tex[1], fp_type{0}), max_v);
+              coord_tex[2] = sycl::min(sycl::max(coord_tex[2], fp_type{0}), max_w);
               const auto& charge      = l_charge[atom_index];
               const fp_type* atom_map = grid_maps + l_atom_tex_indexes[atom_index];
 
