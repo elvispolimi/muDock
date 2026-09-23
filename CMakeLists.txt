@@ -231,7 +231,7 @@ if(MUDOCK_STAGE_BUCKET_OVERRIDE STREQUAL "")
       "Override stage bucket size, or NONE for automatic selection" FORCE)
 endif()
 set(MUDOCK_STAGE_BUCKET_MULTIPLE_OVERRIDE "NONE" CACHE STRING
-    "Override stage bucket scaling factor, or NONE for automatic selection")
+    "Override stage bucket scaling factor (optional real > 0; remains capped by worker memory)")
 if(MUDOCK_STAGE_BUCKET_MULTIPLE_OVERRIDE STREQUAL "")
   set(MUDOCK_STAGE_BUCKET_MULTIPLE_OVERRIDE "NONE" CACHE STRING
       "Override stage bucket scaling factor, or NONE for automatic selection" FORCE)
