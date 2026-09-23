@@ -48,7 +48,6 @@ namespace mudock {
         batch_succeeded = false;
         error("Unable to virtual screen a batch due to ", e.what());
       }
-
       if (batch_succeeded && processed_atoms != nullptr) {
         processed_atoms->fetch_add(static_cast<std::size_t>(b.num_atoms), std::memory_order_relaxed);
       }
