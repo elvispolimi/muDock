@@ -17,6 +17,7 @@
 #include <mudock/tbb_implementation/runtime_services.hpp>
 #include <mudock/tbb_implementation/stream_filter.hpp>
 #include <oneapi/tbb/parallel_pipeline.h>
+#include <mutex>
 #include <optional>
 #include <string>
 #include <thread>
@@ -63,6 +64,7 @@ namespace mudock {
     std::atomic<bool> timeout_triggered{false};
     std::atomic<bool> stop_requested{false};
     detail::measurement_state measurement;
+    std::once_flag measurement_start_once;
     const bool ligand_measurement = measure_ligands && *measure_ligands > 0;
     const bool batch_measurement  = measure_batches && *measure_batches > 0;
     const bool fixed_measurement  = ligand_measurement || batch_measurement;
@@ -131,17 +133,16 @@ namespace mudock {
     const auto on_batch_submitted = [&] {
       if (!fixed_measurement)
         return;
-      std::int64_t expected = -1;
-      measurement.started_at_ns.compare_exchange_strong(
-          expected, timestamp_ns(), std::memory_order_release, std::memory_order_relaxed);
+      std::call_once(measurement_start_once, [&] {
+        measurement.started_at_ns.store(timestamp_ns(), std::memory_order_release);
+      });
     };
 
     const auto on_batch_completed = [&](const std::size_t ligand_count) {
       if (measurement.started_at_ns.load(std::memory_order_acquire) < 0)
         return;
-      if (ligand_measurement) {
+      if (ligand_measurement)
         measurement.completed_ligands.fetch_add(ligand_count, std::memory_order_relaxed);
-      }
       measurement.completed_batches.fetch_add(1, std::memory_order_relaxed);
       complete_if_ready();
     };
