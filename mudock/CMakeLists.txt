@@ -415,6 +415,7 @@ if(MUDOCK_ENABLE_HIP)
       $<$<AND:$<COMPILE_LANGUAGE:HIP>,$<HIP_COMPILER_ID:NVIDIA>>:-Xptxas>
       $<$<AND:$<COMPILE_LANGUAGE:HIP>,$<HIP_COMPILER_ID:NVIDIA>>:-v>
       $<$<AND:$<COMPILE_LANGUAGE:HIP>,$<HIP_COMPILER_ID:NVIDIA>>:--resource-usage>)
+  # FIXME in a future release
   target_compile_options(
     libmudock
     PUBLIC
