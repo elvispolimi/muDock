@@ -38,6 +38,7 @@ namespace mudock {
       std::atomic<std::size_t> completed_ligands{0};
       std::atomic<std::size_t> completed_batches{0};
       std::atomic<bool> shutdown_started{false};
+      std::once_flag start_once;
     };
   } // namespace detail
 
@@ -64,7 +65,6 @@ namespace mudock {
     std::atomic<bool> timeout_triggered{false};
     std::atomic<bool> stop_requested{false};
     detail::measurement_state measurement;
-    std::once_flag measurement_start_once;
     const bool ligand_measurement = measure_ligands && *measure_ligands > 0;
     const bool batch_measurement  = measure_batches && *measure_batches > 0;
     const bool fixed_measurement  = ligand_measurement || batch_measurement;
@@ -133,7 +133,7 @@ namespace mudock {
     const auto on_batch_submitted = [&] {
       if (!fixed_measurement)
         return;
-      std::call_once(measurement_start_once, [&] {
+      std::call_once(measurement.start_once, [&] {
         measurement.started_at_ns.store(timestamp_ns(), std::memory_order_release);
       });
     };
