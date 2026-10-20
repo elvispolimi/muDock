@@ -3,9 +3,7 @@
 #include "mudock/knobs.hpp"
 
 #include <algorithm>
-#include <chrono>
 #include <concepts>
-#include <cstddef>
 #include <limits>
 #include <memory>
 #include <mudock/batch.hpp>
@@ -16,7 +14,6 @@
   #include <mudock/compute/buffer_utils.hpp>
   #include <mudock/compute/docking.hpp>
   #include <mudock/compute/geometric_transform.hpp>
-  #include <mudock/compute/ligand_placement.hpp>
   #include <mudock/compute/scoring.hpp>
   #include <mudock/compute/scratchpad.hpp>
 #endif
@@ -40,7 +37,6 @@ namespace mudock {
                    const int num_generations_,
                    const int tournament_length_,
                    const fp_type mutation_prob_,
-                   const fp_type max_translation_half_width_,
                    const size_t seed_,
                    chromosome* population_,
                    chromosome* next_population_,
@@ -54,7 +50,6 @@ namespace mudock {
           num_generations(num_generations_),
           tournament_length(tournament_length_),
           mutation_prob(mutation_prob_),
-          max_translation_half_width(max_translation_half_width_),
           population(population_),
           next_population(next_population_),
           num_rotamers_b(num_rotamers_b_),
@@ -79,7 +74,6 @@ namespace mudock {
     int num_generations;
     int tournament_length;
     fp_type mutation_prob;
-    fp_type max_translation_half_width;
     chromosome* __restrict__ population;
     chromosome* __restrict__ next_population;
     int* __restrict__ num_rotamers_b;
@@ -91,21 +85,20 @@ namespace mudock {
   };
 
 #if !defined(__CUDACC__) && !defined(__HIPCC__)
-  template<typename queue_t, template<typename> typename scoring_t>
-    requires std::derived_from<queue_t, queue> && std::derived_from<scoring_t<queue_t>, scoring<queue_t>>
-  struct genetic: public docking<queue_t> {
+  template<typename queue_t,
+           template<typename, typename> typename scoring_t,
+           typename layout_set = genetic_scratch_layouts>
+    requires std::derived_from<queue_t, queue> &&
+             std::derived_from<scoring_t<queue_t, layout_set>, scoring<queue_t, layout_set>>
+  struct genetic: public docking<queue_t, layout_set> {
     static constexpr const char stage_name[] = "GENETIC";
 
-    genetic(std::shared_ptr<scratchpad<queue_t>> _scratch,
+    genetic(std::shared_ptr<scratchpad<queue_t, layout_set>> _scratch,
             dynamic_molecule& protein,
-            scoring_t<queue_t> _scoring,
-            ligand_placement _placement = {})
-        : docking<queue_t>(_scratch),
+        scoring_t<queue_t, layout_set> _scoring)
+      : docking<queue_t, layout_set>(_scratch),
           score_stage(std::move(_scoring)),
-          geom_trans(_scratch, protein, _placement),
-          next_population(_scratch->get_queue()),
-          best_chromosomes(_scratch->get_queue()),
-          best_scores(_scratch->get_queue()) {};
+          geom_trans(_scratch, protein) {};
     void prepare(batch<static_molecule>& batch) {
       trace_id = batch.trace_id;
       trace_event("batch_received");
@@ -115,16 +108,14 @@ namespace mudock {
       const int population_number = static_cast<int>(configuration.population_number);
       auto q                      = (*this->scratch).get_queue();
 
-      auto& num_rotamers_b = (*this->scratch).template get<buffer_data_type::NUM_ROTAMERS>();
-      auto& chromosomes_b  = (*this->scratch).template get<buffer_data_type::CHROMOSOMES>();
-      auto& scores_b       = (*this->scratch).template get<buffer_data_type::SCORES>();
+      auto& batch_info = this->scratch->batch_info();
+      auto& genetic_data = this->scratch->genetic();
+      auto& scores_data = this->scratch->scores();
+      auto& best_data = this->scratch->best();
 
-      num_rotamers_b.alloc(batch_ligands);
-      chromosomes_b.alloc(population_number * batch_ligands);
-      next_population.alloc(population_number * batch_ligands);
-      scores_b.alloc(population_number * batch_ligands);
-      best_scores.alloc(batch_ligands);
-      best_chromosomes.alloc(batch_ligands);
+      genetic_data.alloc(population_number * batch_ligands);
+      scores_data.alloc(population_number * batch_ligands);
+      best_data.alloc(batch_ligands);
 
       load_num_rotamers<queue_t>(batch, this->scratch);
 
@@ -133,20 +124,23 @@ namespace mudock {
               ? configuration.seed.value()
               : static_cast<size_t>(std::chrono::high_resolution_clock::now().time_since_epoch().count());
 
-      int* __restrict__ num_rotamers_p            = num_rotamers_b.dev_pointer();
-      fp_type* __restrict__ scores_p              = scores_b.dev_pointer();
-      fp_type* __restrict__ best_scores_p         = best_scores.dev_pointer();
-      chromosome* __restrict__ best_chromosomes_p = best_chromosomes.dev_pointer();
+      auto batch_view = batch_info.device_view();
+      auto genetic_view = genetic_data.device_view();
+      auto scores_view = scores_data.device_view();
+      auto best_view = best_data.device_view();
+      int* __restrict__ num_rotamers_p            = batch_view.num_rotamers().data();
+      fp_type* __restrict__ scores_p              = scores_view.scores().data();
+      fp_type* __restrict__ best_scores_p         = best_view.scores().data();
+      chromosome* __restrict__ best_chromosomes_p = best_view.chromosomes().data();
 
       kernel = std::make_unique<genetic_kernel<queue_t>>(batch_ligands,
                                                          population_number,
                                                          configuration.num_generations,
                                                          configuration.tournament_length,
                                                          configuration.mutation_prob,
-                                                         configuration.max_translation_half_width.value_or(fp_type{0}),
                                                          seed,
-                                                         chromosomes_b.dev_pointer(),
-                                                         next_population.dev_pointer(),
+                                                         genetic_view.chromosomes().data(),
+                                                         genetic_view.next_chromosomes().data(),
                                                          num_rotamers_p,
                                                          scores_p,
                                                          best_scores_p,
@@ -155,7 +149,6 @@ namespace mudock {
 
       geom_trans.prepare(batch);
       score_stage.prepare(batch);
-      trace_event("input_copies_submitted");
       mudock::stage_bucket_trace("GENETIC memory device=",
                                  q->get_id(),
                                  " ligands=",
@@ -172,12 +165,14 @@ namespace mudock {
                                  q->device_allocated_bytes(),
                                  " device_peak_allocated_bytes=",
                                  q->device_peak_allocated_bytes());
+      trace_event("input_copies_submitted");
     };
     void operator()() {
       auto q                           = (*this->scratch).get_queue();
-      auto& chromosomes_b              = (*this->scratch).template get<buffer_data_type::CHROMOSOMES>();
-      chromosome* current_population_p = chromosomes_b.dev_pointer();
-      chromosome* next_population_p    = next_population.dev_pointer();
+      auto& genetic_data = this->scratch->genetic();
+      auto genetic_view = genetic_data.device_view();
+      chromosome* current_population_p = genetic_view.chromosomes().data();
+      chromosome* next_population_p    = genetic_view.next_chromosomes().data();
 
       assert(kernel && "Kernel method not yet prepared");
       kernel->set_population_buffers(current_population_p, next_population_p);
@@ -196,6 +191,7 @@ namespace mudock {
                                  q->device_peak_allocated_bytes(),
                                  " shared_current_bytes=",
                                  score_stage.get_device_shared_queue()->allocated_bytes());
+
       for (int generation = 0; generation < num_generations; ++generation) {
         geom_trans();
         score_stage();
@@ -230,8 +226,8 @@ namespace mudock {
       mem += sizeof(chromosome) * std::max(1, static_cast<int>(conf.population_number)); // next population
       mem += sizeof(chromosome);                                                         // best chromosomes
       mem += sizeof(fp_type);                                                            // best scores
-      mem += scoring_t<queue_t>::get_private_ligand_mem(max_atoms, conf);
-      mem += geometric<queue_t>::get_private_ligand_mem(max_atoms, conf);
+      mem += scoring_t<queue_t, layout_set>::get_private_ligand_mem(max_atoms, conf);
+      mem += geometric<queue_t, layout_set>::get_private_ligand_mem(max_atoms, conf);
       return mem;
     }
 
@@ -245,9 +241,9 @@ namespace mudock {
                                          const size_t max_bucket_size) {
       (void) max_bucket_size;
       const auto score_bucket_info =
-          normalize_batch_multiple(scoring_t<queue_t>::get_batch_size(atoms, q, conf, max_bucket_size));
+          normalize_batch_multiple(scoring_t<queue_t, layout_set>::get_batch_size(atoms, q, conf, max_bucket_size));
       const auto geom_bucket_info =
-          normalize_batch_multiple(geometric<queue_t>::get_batch_size(atoms, q, conf, max_bucket_size));
+          normalize_batch_multiple(geometric<queue_t, layout_set>::get_batch_size(atoms, q, conf, max_bucket_size));
       const int score_total = score_bucket_info.total_multiple();
       const int geom_total  = geom_bucket_info.total_multiple();
 
@@ -306,16 +302,12 @@ namespace mudock {
 
   private:
     std::size_t trace_id = 0;
-    scoring_t<queue_t> score_stage;
-    geometric<queue_t> geom_trans;
+    scoring_t<queue_t, layout_set> score_stage;
+    geometric<queue_t, layout_set> geom_trans;
     std::unique_ptr<genetic_kernel<queue_t>> kernel;
 
     int batch_ligands;
     int num_generations;
-    buffer_vector<chromosome, queue_t> next_population;
-    buffer_vector<chromosome, queue_t> best_chromosomes;
-    buffer_vector<fp_type, queue_t> best_scores;
-
     void trace_event(const char* event) const {
       if (trace_id == 0)
         return;
@@ -328,26 +320,24 @@ namespace mudock {
     void teardown_impl(batch<static_molecule>& batch) {
       assert(batch.num_ligands == batch_ligands && "Genetic algorithm received different batch for teardown");
 
+      // TODO check if the copy can be changed with a swap
+      // auto& population_b = (*this->scratch).template get<buffer_data_type::CHROMOSOMES>();
+      // population_b.copy_device2device(best_chromosomes);
+      // geom_trans();
+      // score_stage();
+      // geom_trans.teardown(batch);
+      // score_stage.teardown(batch);
+
+      auto& best_data = this->scratch->best();
       trace_event("copyback_begin");
-      best_scores.copy_device2host();
-      best_chromosomes.copy_device2host();
+      best_data.copy_device2host();
       (*this->scratch).get_queue()->synchronize();
       trace_event("compute_and_copyback_complete");
+      auto best_view = best_data.host_view();
 
       for (int index{0}; index < batch_ligands; ++index) {
         auto& ligand = *batch.molecules[index];
-        geom_ligand geom{ligand};
-        const int num_rotamers = static_cast<int>(ligand.num_rotamers());
-        apply<cpu_vectorization::AUTO>(ligand.x(),
-                                       ligand.y(),
-                                       ligand.z(),
-                                       best_chromosomes()[index],
-                                       ligand.num_atoms(),
-                                       num_rotamers,
-                                       geom.fragments_masks(),
-                                       geom.fragmets_starts(),
-                                       geom.fragments_stops());
-        ligand.properties.assign(property_type::SCORE, std::to_string(best_scores()[index]));
+        ligand.properties.assign(property_type::SCORE, std::to_string(best_view.scores()[index]));
       }
     }
   }; // namespace mudock

@@ -71,15 +71,15 @@ namespace mudock {
                                 pipeline_t& pipe,
                                 std::atomic<std::size_t>* in_flight_ligands = nullptr,
                                 const std::function<void()>& on_batch_submitted = {},
-                                const std::function<void(std::size_t)>& on_batch_completed = {},
-                                std::atomic<std::size_t>* processed_atoms = nullptr,
-                                const bool trace_batches = false) {
-    auto device_scratch = std::make_shared<scratchpad<queue_type>>(knobs, 0, device_type::CPU);
+                                const std::function<void()>& on_batch_completed = {},
+                                std::atomic<std::size_t>* processed_atoms = nullptr) {
+    auto device_scratch = std::make_shared<scratchpad<queue_type, typename pipeline_t::scratchpad_layouts>>(
+      knobs, 0, device_type::CPU);
     auto q_b            = device_scratch->get_queue();
     std::function<int(const int)> get_size = [q_b, &knobs](const int x) {
       return pipeline_t::template get_batch_size<queue_type>(x, q_b, knobs);
     };
-    auto rob = std::make_shared<reorder_buffer<static_molecule>>(get_size, trace_batches);
+    auto rob = std::make_shared<reorder_buffer<static_molecule>>(get_size);
 
     for (const auto id: parse_ids(parts[2])) {
       mudock::info("Starting CPU device ", id, ".");
@@ -105,9 +105,8 @@ namespace mudock {
                                 pipeline_t& pipe,
                                 std::atomic<std::size_t>* in_flight_ligands = nullptr,
                                 const std::function<void()>& on_batch_submitted = {},
-                                const std::function<void(std::size_t)>& on_batch_completed = {},
-                                std::atomic<std::size_t>* processed_atoms = nullptr,
-                                const bool trace_batches = false) {
+                                const std::function<void()>& on_batch_completed = {},
+                                std::atomic<std::size_t>* processed_atoms = nullptr) {
     const std::size_t workers_per_device =
         parse_positive_size_field(parts, 3, "workers_per_device", static_cast<std::size_t>(2));
     const std::size_t mem_per_device =
@@ -119,7 +118,7 @@ namespace mudock {
       std::function<int(const int)> get_size = [q_b, &knobs, mem_per_device](const int x) {
         return pipeline_t::template get_batch_size<queue_type>(x, q_b, knobs, mem_per_device);
       };
-      auto rob = std::make_shared<reorder_buffer<static_molecule>>(get_size, trace_batches);
+      auto rob = std::make_shared<reorder_buffer<static_molecule>>(get_size);
       mudock::info("Starting GPU device ",
                    id,
                    " with ",
@@ -127,7 +126,7 @@ namespace mudock {
                    " per device, with ",
                    mem_per_device,
                    " bytes each.");
-      auto device_scratch = std::make_shared<scratchpad<queue_type>>(
+        auto device_scratch = std::make_shared<scratchpad<queue_type, typename pipeline_t::scratchpad_layouts>>(
           knobs, id, device_type::GPU, std::move(tracker));
       for (std::size_t i = 0; i < workers_per_device; ++i) {
         pool.add_worker(
@@ -153,9 +152,8 @@ namespace mudock {
                pipeline_t& pipe,
                std::atomic<std::size_t>* in_flight_ligands = nullptr,
                const std::function<void()>& on_batch_submitted = {},
-               const std::function<void(std::size_t)>& on_batch_completed = {},
-               std::atomic<std::size_t>* processed_atoms = nullptr,
-               const bool trace_batches = false) {
+               const std::function<void()>& on_batch_completed = {},
+               std::atomic<std::size_t>* processed_atoms = nullptr) {
     for (auto& configuration: configurations) {
       const auto parts = parse_worker_configuration(configuration);
       auto dev_t       = get_device_type(parts[1]);
@@ -175,8 +173,7 @@ namespace mudock {
                                                  in_flight_ligands,
                                                  on_batch_submitted,
                                                  on_batch_completed,
-                                                 processed_atoms,
-                                                 trace_batches);
+                                                 processed_atoms);
             }
           });
           break;
@@ -195,8 +192,7 @@ namespace mudock {
                                                  in_flight_ligands,
                                                  on_batch_submitted,
                                                  on_batch_completed,
-                                                 processed_atoms,
-                                                 trace_batches);
+                                                 processed_atoms);
             }
           });
           break;
