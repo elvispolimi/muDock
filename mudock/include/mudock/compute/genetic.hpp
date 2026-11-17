@@ -335,6 +335,17 @@ namespace mudock {
 
       for (int index{0}; index < batch_ligands; ++index) {
         auto& ligand = *batch.molecules[index];
+        geom_ligand geom{ligand};
+        const int num_rotamers = static_cast<int>(ligand.num_rotamers());
+        apply<cpu_vectorization::AUTO>(ligand.x(),
+                                       ligand.y(),
+                                       ligand.z(),
+                                       best_view.chromosomes()[index],
+                                       ligand.num_atoms(),
+                                       num_rotamers,
+                                       geom.fragments_masks(),
+                                       geom.fragmets_starts(),
+                                       geom.fragments_stops());
         ligand.properties.assign(property_type::SCORE, std::to_string(best_view.scores()[index]));
       }
     }

@@ -1,5 +1,7 @@
 #pragma once
 
+#include "mudock/compute/ligand_placement.hpp"
+
 #include "mudock/type_alias.hpp"
 
 #include <concepts>
@@ -104,7 +106,8 @@ namespace mudock {
     geometric(std::shared_ptr<data_store<queue_t, layout_set>> _data, dynamic_molecule& protein)
         : transform<queue_t, layout_set>(_data),
           geometry_data(_data->get_queue()),
-          protein_center(protein.get_center()) {};
+          protein_center(protein.get_center()),
+          placement(_placement) {};
 
     void prepare(batch<static_molecule>& batch) {
       batch_ligands                           = batch.num_ligands;
