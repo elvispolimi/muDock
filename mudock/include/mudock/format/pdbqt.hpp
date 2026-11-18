@@ -15,6 +15,7 @@ namespace mudock {
     static constexpr auto PDBQT_HETATOM_TOKEN = "HETATOM";
     static constexpr auto PDBQT_TORSDOF_TOKEN = "TORSDOF";
     static constexpr auto PDBQT_START_TOKEN   = "REMARK  Name =";
+    static constexpr auto MOLECULE_TOKEN      = PDBQT_START_TOKEN;
 
     std::string_view::size_type next_molecule_start_index(std::string_view text) const;
   };
