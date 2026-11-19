@@ -40,7 +40,8 @@ namespace {
                                                                                  pipe,
                                                                                  range_end,
                                                                                  args.time_limit_sec,
-                                                                                 args.observer);
+                                                                                 args.observer,
+                                                                                 args.ligand_path.string());
                                      },
                                      format);
                                });
@@ -56,7 +57,13 @@ int main(int argc, char** argv) {
   const auto in_format                    = mudock::parse_supported_format(args.ligand_path);
 
 #ifdef MUDOCK_USE_MPI
-  MPI_Init(&argc, &argv);
+  // the work stealing makes MPI calls from a worker thread (one thread at a time)
+  int provided = MPI_THREAD_SINGLE;
+  MPI_Init_thread(&argc, &argv, MPI_THREAD_SERIALIZED, &provided);
+  if (provided < MPI_THREAD_SERIALIZED) {
+    mudock::error("The MPI library does not provide MPI_THREAD_SERIALIZED");
+    MPI_Abort(MPI_COMM_WORLD, 3);
+  }
 
   int mpi_rank = 0, nranks = 1;
   MPI_Comm_rank(MPI_COMM_WORLD, &mpi_rank);
@@ -107,17 +114,19 @@ int main(int argc, char** argv) {
 
   const auto effective_range =
       range.value_or(mudock::byte_range{0, std::numeric_limits<std::uint64_t>::max()});
+#ifdef MUDOCK_USE_MPI
+  // with MPI a rank with an empty range must still run the pipeline: it has to answer the steal requests
+  // of the other ranks and join the termination barrier (and it can steal work itself)
   if (effective_range.empty()) {
-    if (rank) {
-      mudock::info("[rank ", *rank, "] No work (empty range).");
-    }
+    mudock::info("[rank ", *rank, "] No local work (empty range), only stealing.");
+  }
+#else
+  if (effective_range.empty()) {
     MUDOCK_MARKER_CLOSE;
     mudock::info("All Done!");
-#ifdef MUDOCK_USE_MPI
-    MPI_Finalize();
-#endif
     return EXIT_SUCCESS;
   }
+#endif
 
   in.seekg(static_cast<std::streamoff>(effective_range.begin), std::ios::beg);
 

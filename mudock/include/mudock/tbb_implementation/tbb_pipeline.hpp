@@ -38,10 +38,12 @@ namespace mudock {
                         pipeline_t& pipeline,
                         std::size_t end = std::numeric_limits<std::size_t>::max(),
                         std::optional<double> time_limit_sec = std::nullopt,
-                        std::optional<double> observer_sec = std::nullopt) {
+                        std::optional<double> observer_sec   = std::nullopt,
+                        const std::string& ligand_path       = {}) {
     auto input_queue  = std::make_shared<mudock::safe_queue<mudock::static_molecule>>();
     auto output_queue = std::make_shared<mudock::safe_queue<mudock::static_molecule>>();
-    input_queue->initialize(knobs.max_tbb_queue_size);
+    // the input queue also stores the ligand file path: the MPI work stealer uses it to re-read stolen ligands
+    input_queue->initialize(knobs.max_tbb_queue_size, ligand_path, format);
     output_queue->initialize(knobs.max_tbb_queue_size);
     std::atomic<std::size_t> skipped_ligands{0};
     std::atomic<std::size_t> dropped_by_timeout{0};
@@ -120,14 +122,19 @@ namespace mudock {
     }
 
     bool finalized = false;
-    auto finalize_runtime = [&]() {
+    // force_close: close the input queue immediately (error path) instead of letting the work stealing finish
+    auto finalize_runtime = [&](const bool force_close) {
       if (finalized) {
         return;
       }
       finalized = true;
 
       stop_requested.store(true, std::memory_order_relaxed);
-      input_queue->send_terminate_signal();
+      // the queue is closed now, or by the MPI stealer worker once the work stealing is over
+      input_queue->set_producer_done();
+      if (force_close) {
+        input_queue->send_terminate_signal();
+      }
       pool.wait();
       output_queue->send_terminate_signal();
 
@@ -146,17 +153,17 @@ namespace mudock {
 
       oneapi::tbb::parallel_pipeline(
           knobs.max_tbb_tokens,
-          oneapi::tbb::make_filter<void, std::string>(
+          oneapi::tbb::make_filter<void, ligand_chunk>(
               oneapi::tbb::filter_mode::serial_in_order,
               stream_filter<format>(in, knobs.max_bytes_per_token, end, &stop_requested))
-              & oneapi::tbb::make_filter<std::string, void>(
+              & oneapi::tbb::make_filter<ligand_chunk, void>(
                   oneapi::tbb::filter_mode::parallel,
                   parser_filter<format>(input_queue, &skipped_ligands, &stop_requested)));
 
       info("Pipeline done: closing input queue");
-      finalize_runtime();
+      finalize_runtime(false);
     } catch (...) {
-      finalize_runtime();
+      finalize_runtime(true);
       throw;
     }
 

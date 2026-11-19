@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cassert>
 #include <concepts>
+#include <cstddef>
 #include <mudock/chem/autodock_types.hpp>
 #include <mudock/chem/elements.hpp>
 #include <mudock/chem/grid_const.hpp>
@@ -56,7 +57,20 @@ namespace mudock {
     atoms_array_type<fp_type> atom_charge;
     atoms_array_type<int> atom_num_hbond;
 
+    // byte range of the molecule in its input file: [file_begin_offset, file_end_offset)
+    std::size_t file_begin_offset = std::size_t{0};
+    std::size_t file_end_offset   = std::size_t{0};
+
   public:
+    // functions to manage the position of the molecule in its input file
+    inline void set_file_range(const std::size_t begin, const std::size_t end) {
+      assert(begin <= end);
+      file_begin_offset = begin;
+      file_end_offset   = end;
+    }
+    [[nodiscard]] constexpr auto file_begin() const { return file_begin_offset; }
+    [[nodiscard]] constexpr auto file_end() const { return file_end_offset; }
+
     // functions to manage the geometry of a molecule
     void resize(const int n_atoms, int n_bonds);
     void remove_atom(const int index);
