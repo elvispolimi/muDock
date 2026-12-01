@@ -1,14 +1,14 @@
 #pragma once
 
 #include <mudock/batch.hpp>
-#include <mudock/data_formats/data_store.hpp>
+#include <mudock/data_formats/soa_buffer.hpp>
 #include <mudock/compute/stage.hpp>
 #include <mudock/molecule.hpp>
 
 namespace mudock {
-  template<typename queue_type, typename layout_set = scoring_data_layouts>
+  template<typename queue_type, typename layout_set>
   struct scoring: public stage<queue_type, layout_set> {
-    scoring(std::shared_ptr<data_store<queue_type, layout_set>> _data): stage<queue_type, layout_set>(_data) {};
+    scoring(std::shared_ptr<soa_buffer<layout_set, queue_type>> _data): stage<queue_type, layout_set>(_data) {};
     virtual void prepare(batch<static_molecule>&) = 0;
     virtual void operator()()                     = 0;
 

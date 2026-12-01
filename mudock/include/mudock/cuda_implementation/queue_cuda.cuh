@@ -22,13 +22,12 @@ namespace mudock {
     void launch_kernel(void*, void*[], const int, const int);
 
     void alloc(void**, const size_t);
-    void free(void**);
+    void free(void**, const size_t bytes = 0);
     void set_to_value(void*, const size_t, const char);
     void copy_host2device(const void*, void*, const size_t);
     void copy_device2host(const void*, void*, const size_t);
     void copy_device2device(const void*, void*, const size_t);
     bool obj_required() { return true; }
-    bool honors_stage_bucket_policy() const override { return true; }
 
     void operator()();
 

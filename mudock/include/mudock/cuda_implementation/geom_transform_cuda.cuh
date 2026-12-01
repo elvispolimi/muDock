@@ -2,6 +2,7 @@
 
 #include <mudock/batch.hpp>
 #include <mudock/compute/geometric_transform.hpp>
+#include <mudock/compute/batch_multiple.hpp>
 #include <mudock/cuda_implementation/queue_cuda.cuh>
 #include <mudock/molecule.hpp>
 
