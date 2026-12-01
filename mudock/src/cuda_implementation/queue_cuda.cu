@@ -104,7 +104,7 @@ namespace mudock {
   void queue_cuda::alloc(void** ptr, const size_t bytes) {
     MUDOCK_CHECK(cudaMallocAsync(ptr, bytes, impl_->stream));
   };
-  void queue_cuda::free(void** ptr) {
+  void queue_cuda::free(void** ptr, const size_t) {
     if (*ptr != nullptr) {
       MUDOCK_CHECK(cudaFreeAsync(*ptr, impl_->stream));
       *ptr = nullptr;

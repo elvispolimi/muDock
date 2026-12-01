@@ -3,15 +3,15 @@
 #include <concepts>
 #include <mudock/batch.hpp>
 #include <mudock/compute/queue.hpp>
-#include <mudock/data_formats/data_store.hpp>
+#include <mudock/data_formats/soa_buffer.hpp>
 #include <mudock/molecule.hpp>
 
 namespace mudock {
 
-  template<typename queue_type, typename layout_set = all_data_layouts>
+  template<typename queue_type, typename layout_set>
     requires std::derived_from<queue_type, queue>
   bool load_coordinates(batch<static_molecule> &batch,
-                        std::shared_ptr<data_store<queue_type, layout_set>> data,
+                        std::shared_ptr<soa_buffer<layout_set, queue_type>> data,
                         const int scores_per_ligand,
                         const bool scoring_coordinates = false) {
     const auto batch_ligands      = batch.num_ligands;
@@ -43,23 +43,23 @@ namespace mudock {
     return true;
   };
 
-  template<typename queue_type, typename layout_set = all_data_layouts>
+  template<typename queue_type, typename layout_set>
     requires std::derived_from<queue_type, queue>
-  bool load_coords(batch<static_molecule> &batch, std::shared_ptr<data_store<queue_type, layout_set>> data) {
+  bool load_coords(batch<static_molecule> &batch, std::shared_ptr<soa_buffer<layout_set, queue_type>> data) {
     return load_coordinates(batch, data, 1);
   }
 
-  template<typename queue_type, typename layout_set = all_data_layouts>
+  template<typename queue_type, typename layout_set>
     requires std::derived_from<queue_type, queue>
   bool load_scoring_coordinates(batch<static_molecule> &batch,
-                     std::shared_ptr<data_store<queue_type, layout_set>> data,
+                     std::shared_ptr<soa_buffer<layout_set, queue_type>> data,
                      const int scores_per_ligand = 1) {
     return load_coordinates(batch, data, scores_per_ligand, true);
   }
 
-  template<typename queue_type, typename layout_set = all_data_layouts>
+  template<typename queue_type, typename layout_set>
     requires std::derived_from<queue_type, queue>
-  bool load_num_rotamers(batch<static_molecule> &batch, std::shared_ptr<data_store<queue_type, layout_set>> data) {
+  bool load_num_rotamers(batch<static_molecule> &batch, std::shared_ptr<soa_buffer<layout_set, queue_type>> data) {
     const auto batch_ligands = batch.num_ligands;
 
     auto view = data->host_view().batch_info();
@@ -71,9 +71,9 @@ namespace mudock {
     return true;
   };
 
-  template<typename queue_type, typename layout_set = all_data_layouts>
+  template<typename queue_type, typename layout_set>
     requires std::derived_from<queue_type, queue>
-  bool load_num_atoms(batch<static_molecule> &batch, std::shared_ptr<data_store<queue_type, layout_set>> data) {
+  bool load_num_atoms(batch<static_molecule> &batch, std::shared_ptr<soa_buffer<layout_set, queue_type>> data) {
     const auto batch_ligands = batch.num_ligands;
 
     auto view = data->host_view().batch_info();

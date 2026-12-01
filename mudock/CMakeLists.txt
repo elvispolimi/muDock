@@ -28,6 +28,7 @@ list(
   "${header_path}/${header_prefix}/compute/safe_stack.hpp"
   "${header_path}/${header_prefix}/compute/parse_ids.hpp"
   "${header_path}/${header_prefix}/compute/reorder_buffer.hpp"
+  "${header_path}/${header_prefix}/compute/batch_multiple.hpp"
   "${header_path}/${header_prefix}/compute/threadpool.hpp"
   "${header_path}/${header_prefix}/compute/worker.hpp"
   "${header_path}/${header_prefix}/compute/queue.hpp"
@@ -39,21 +40,20 @@ list(
   "${header_path}/${header_prefix}/data_formats/geometric_soa.hpp"
   "${header_path}/${header_prefix}/data_formats/protein_soa.hpp"
   "${header_path}/${header_prefix}/data_formats/pipeline_data.hpp"
-  "${header_path}/${header_prefix}/data_formats/data_layout_sets.hpp"
-  "${header_path}/${header_prefix}/data_formats/data_store_soa.hpp"
-  "${header_path}/${header_prefix}/data_formats/data_store.hpp"
   "${header_path}/${header_prefix}/data_formats/soa_buffer.hpp"
   "${header_path}/${header_prefix}/compute/manager.hpp"
   "${header_path}/${header_prefix}/compute/buffer.hpp"
   "${header_path}/${header_prefix}/compute/stage.hpp"
   "${header_path}/${header_prefix}/compute/scoring.hpp"
   "${header_path}/${header_prefix}/compute/adt_score.hpp"
+  "${header_path}/${header_prefix}/compute/adt_score_kernel.hpp"
   "${header_path}/${header_prefix}/compute/pipeline.hpp"
   "${header_path}/${header_prefix}/compute/docking.hpp"
   "${header_path}/${header_prefix}/compute/genetic.hpp"
+  "${header_path}/${header_prefix}/compute/genetic_kernel.hpp"
   "${header_path}/${header_prefix}/compute/transform.hpp"
   "${header_path}/${header_prefix}/compute/algorithm.hpp"
-  "${header_path}/${header_prefix}/compute/pipeline_selector.hpp"
+    "${header_path}/${header_prefix}/compute/pipeline_selector.hpp"
   "${header_path}/${header_prefix}/compute/geometric_transform.hpp"
   "${header_path}/${header_prefix}/cpp_implementation/chromosome.hpp"
   "${header_path}/${header_prefix}/cpp_implementation/vectorization.hpp"
@@ -62,8 +62,8 @@ list(
   "${header_path}/${header_prefix}/cpp_implementation/buffer_cpp.hpp"
   "${header_path}/${header_prefix}/cpp_implementation/queue_cpp.hpp"
   "${header_path}/${header_prefix}/cpp_implementation/adt_score_cpp.hpp"
-  "${header_path}/${header_prefix}/cpp_implementation/geom_transform_cpp.hpp"
   "${header_path}/${header_prefix}/cpp_implementation/genetic_cpp.hpp"
+  "${header_path}/${header_prefix}/cpp_implementation/geom_transform_cpp.hpp"
   "${header_path}/${header_prefix}/cpp_implementation/cpp_implementation.hpp"
   "${header_path}/${header_prefix}/cpp_implementation/mutate_cpp.hpp"
   "${header_path}/${header_prefix}/cpp_implementation/mutate.hpp"
@@ -190,9 +190,11 @@ if(MUDOCK_ENABLE_CUDA)
     header_files
     "${header_path}/${header_prefix}/cuda_implementation/queue_cuda.cuh"
     "${header_path}/${header_prefix}/cuda_implementation/adt_score_cuda.cuh"
-    "${header_path}/${header_prefix}/cuda_implementation/genetic_cuda.cuh"
+    "${header_path}/${header_prefix}/cuda_implementation/geom_transform_cuda.cuh"
+    "${header_path}/${header_prefix}/compute/adt_score_inputs.hpp"
     "${header_path}/${header_prefix}/cuda_implementation/cuda_random.cuh"
     "${header_path}/${header_prefix}/cuda_implementation/cuda_utils.cuh"
+    "${header_path}/${header_prefix}/cuda_implementation/genetic_cuda.cuh"
     "${header_path}/${header_prefix}/cuda_implementation/mutate.cuh"
     "${header_path}/${header_prefix}/cuda_implementation/cuda_implementation.hpp"
     )
@@ -201,8 +203,8 @@ if(MUDOCK_ENABLE_CUDA)
     source_files
     "${source_path}/cuda_implementation/queue_cuda.cu"
     "${source_path}/cuda_implementation/adt_score_cuda.cu"
-    "${source_path}/cuda_implementation/genetic_cuda.cu"
     "${source_path}/cuda_implementation/cuda_random.cu"
+    "${source_path}/cuda_implementation/genetic_cuda.cu"
     "${source_path}/cuda_implementation/geom_transform_cuda.cu"
   )
 endif()
@@ -238,23 +240,23 @@ if(MUDOCK_ENABLE_SYCL)
     APPEND
     header_files_sycl
     "${header_path}/${header_prefix}/sycl_implementation/queue_sycl.hpp"
-    "${header_path}/${header_prefix}/sycl_implementation/invoke_kernel_sycl.hpp"
     "${header_path}/${header_prefix}/sycl_implementation/adt_score_sycl.hpp"
+    "${header_path}/${header_prefix}/sycl_implementation/genetic_sycl.hpp"
+    "${header_path}/${header_prefix}/sycl_implementation/invoke_kernel_sycl.hpp"
     "${header_path}/${header_prefix}/sycl_implementation/queue_sycl_impl.hpp"
     "${header_path}/${header_prefix}/sycl_implementation/sycl_kernel_lock.hpp"
     "${header_path}/${header_prefix}/sycl_implementation/invoke_kernel_sycl.hpp"
     "${header_path}/${header_prefix}/sycl_implementation/mutate.hpp"
     "${header_path}/${header_prefix}/sycl_implementation/sycl_random.hpp"
     "${header_path}/${header_prefix}/sycl_implementation/geom_transform_sycl.hpp"
-    "${header_path}/${header_prefix}/sycl_implementation/genetic_sycl.hpp"
    )
   list(APPEND header_files "${header_files_sycl}")
   set(sycl_source_files
       "${source_path}/sycl_implementation/queue_sycl.cpp"
       "${source_path}/sycl_implementation/adt_score_sycl.cpp"
+      "${source_path}/sycl_implementation/genetic_sycl.cpp"
       "${source_path}/sycl_implementation/geom_transform_sycl.cpp"
       "${source_path}/sycl_implementation/sycl_random.cpp"
-      "${source_path}/sycl_implementation/genetic_sycl.cpp"
       "${source_path}/sycl_implementation/sycl_kernel_lock.cpp"
   )
 endif()
