@@ -275,10 +275,10 @@
  * A macro defining a SoA by blocks layout (collection of SoA layouts)
  */
 // clang-format off
-#define GENERATE_SOA_BLOCKS(CLASS, ...)                                                                                \
-  template <std::size_t ALIGNMENT = mudock::soa::CacheLineSize::defaultSize,                                   \
-            bool ALIGNMENT_ENFORCEMENT = mudock::soa::AlignmentEnforcement::relaxed>                                      \
+#define _GENERATE_SOA_BLOCKS(CLASS, TEMPLATE_DECLARATION, TEMPLATE_ARGUMENTS, VIEW_TEMPLATE_ARGUMENTS, ...)        \
+  BOOST_PP_REMOVE_PARENS(TEMPLATE_DECLARATION)                                                                        \
   struct CLASS {                                                                                                       \
+    using Self = CLASS<BOOST_PP_REMOVE_PARENS(TEMPLATE_ARGUMENTS)>;                                                   \
     template <template <std::size_t, bool> class LAYOUT>                                                    \
     using LayoutFor = typename mudock::soa::LayoutParameters<ALIGNMENT>::template                                         \
                                 AlignmentEnforcement<ALIGNMENT_ENFORCEMENT>::template Layout<LAYOUT>;                  \
@@ -301,7 +301,7 @@
           _soa_impl_os << *it;                                                                                         \
       }                                                                                                                \
       _soa_impl_os << "] elements, in " << blocksNumber << " blocks, byte alignement= " << alignment << "): \n";       \
-      _soa_impl_os << "  sizeof(" #CLASS "): " << sizeof(CLASS) << "\n";                                               \
+      _soa_impl_os << "  sizeof(" #CLASS "): " << sizeof(Self) << "\n";                                               \
       _soa_impl_os << "  The " << blocksNumber << " blocks are:\n\n";                                                  \
       byte_size_type _soa_impl_offset = 0;                                                                             \
       size_type index = 0;                                                                                             \
@@ -331,12 +331,12 @@
      * Helper/friend class allowing SoA by blocks introspection.                                                       \
      */                                                                                                                \
     struct Metadata {                                                                                                  \
-      friend CLASS;                                                                                                    \
+      friend Self;                                                                                                     \
       SOA_HOST_DEVICE SOA_INLINE std::array<size_type, blocksNumber> size() const { return parent_.sizes_; }           \
-      SOA_HOST_DEVICE SOA_INLINE byte_size_type byteSize() const { return CLASS::computeDataSize(parent_.sizes_); }    \
-      SOA_HOST_DEVICE SOA_INLINE byte_size_type alignment() const { return CLASS::alignment; }                         \
-      SOA_HOST_DEVICE SOA_INLINE CLASS cloneToNewAddress(std::byte* _soa_impl_addr) const {                            \
-        return CLASS(_soa_impl_addr, parent_.sizes_);                                                                  \
+      SOA_HOST_DEVICE SOA_INLINE byte_size_type byteSize() const { return Self::computeDataSize(parent_.sizes_); }    \
+      SOA_HOST_DEVICE SOA_INLINE byte_size_type alignment() const { return Self::alignment; }                         \
+      SOA_HOST_DEVICE SOA_INLINE Self cloneToNewAddress(std::byte* _soa_impl_addr) const {                            \
+        return Self(_soa_impl_addr, parent_.sizes_);                                                                  \
       }                                                                                                                \
                                                                                                                        \
       /* Pointers to each block */                                                                                     \
@@ -346,8 +346,8 @@
       Metadata(const Metadata&) = delete;                                                                              \
                                                                                                                        \
       private:                                                                                                         \
-        SOA_HOST_DEVICE SOA_INLINE Metadata(const CLASS& _soa_impl_parent) : parent_(_soa_impl_parent) {}              \
-        const CLASS& parent_;                                                                                          \
+        SOA_HOST_DEVICE SOA_INLINE Metadata(const Self& _soa_impl_parent) : parent_(_soa_impl_parent) {}              \
+        const Self& parent_;                                                                                          \
     };                                                                                                                 \
                                                                                                                        \
     friend Metadata;                                                                                                   \
@@ -360,7 +360,8 @@
     template <std::size_t VIEW_ALIGNMENT, bool VIEW_ALIGNMENT_ENFORCEMENT,                                             \
               bool RESTRICT_QUALIFY, mudock::soa::RangeChecking::Mode RANGE_CHECKING>                                     \
     struct ConstViewTemplateFreeParams {                                                                               \
-      using BOOST_PP_CAT(CLASS, _parametrized) = CLASS<VIEW_ALIGNMENT, VIEW_ALIGNMENT_ENFORCEMENT>;                    \
+      using BOOST_PP_CAT(CLASS, _parametrized) =                                                                       \
+          CLASS<BOOST_PP_REMOVE_PARENS(VIEW_TEMPLATE_ARGUMENTS)>;                                                      \
                                                                                                                        \
       template <typename LayoutT>                                                                                      \
       using ConstViewFor = typename LayoutT::template ConstViewTemplate<RESTRICT_QUALIFY, RANGE_CHECKING>;             \
@@ -448,7 +449,8 @@
       struct ViewTemplateFreeParams                                                                                    \
       : public ConstViewTemplateFreeParams<VIEW_ALIGNMENT, VIEW_ALIGNMENT_ENFORCEMENT,                                 \
                                            RESTRICT_QUALIFY, RANGE_CHECKING> {                                         \
-      using BOOST_PP_CAT(CLASS, _parametrized) = CLASS<VIEW_ALIGNMENT, VIEW_ALIGNMENT_ENFORCEMENT>;                    \
+      using BOOST_PP_CAT(CLASS, _parametrized) =                                                                       \
+          CLASS<BOOST_PP_REMOVE_PARENS(VIEW_TEMPLATE_ARGUMENTS)>;                                                      \
       template <typename LayoutT>                                                                                      \
       using ViewFor = typename LayoutT::template ViewTemplate<RESTRICT_QUALIFY, RANGE_CHECKING>;                       \
       using base_type =                                                                                                \
@@ -599,5 +601,17 @@
       /* Data members */                                                                                               \
       std::array<size_type, blocksNumber> sizes_;                                                                      \
       _ITERATE_ON_ALL(_DECLARE_MEMBERS_BLOCKS, ~, __VA_ARGS__)                                                         \
-  }; \
-  // clang-format on
+  };
+
+#define GENERATE_SOA_BLOCKS(CLASS, ...)                                                                                \
+  _GENERATE_SOA_BLOCKS(                                                                                                 \
+      CLASS,                                                                                                            \
+      (template <std::size_t ALIGNMENT = mudock::soa::CacheLineSize::defaultSize,                                      \
+                 bool ALIGNMENT_ENFORCEMENT = mudock::soa::AlignmentEnforcement::relaxed>),                            \
+      (ALIGNMENT, ALIGNMENT_ENFORCEMENT),                                                                               \
+      (VIEW_ALIGNMENT, VIEW_ALIGNMENT_ENFORCEMENT),                                                                    \
+      __VA_ARGS__)
+
+#define GENERATE_SOA_BLOCKS_TEMPLATE(CLASS, TEMPLATE_PARAMETERS, TEMPLATE_ARGUMENTS, VIEW_TEMPLATE_ARGUMENTS, ...)   \
+  _GENERATE_SOA_BLOCKS(CLASS, TEMPLATE_PARAMETERS, TEMPLATE_ARGUMENTS, VIEW_TEMPLATE_ARGUMENTS, __VA_ARGS__)
+// clang-format on

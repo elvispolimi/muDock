@@ -1,143 +1,201 @@
 #pragma once
 
 #include <algorithm>
+#include <array>
 #include <memory>
 #include <mudock/compute/adt_score.hpp>
-#include <mudock/compute/algorithm.hpp>
 #include <mudock/compute/bucket_size.hpp>
 #include <mudock/compute/genetic.hpp>
-#include <mudock/data_formats/data_store.hpp>
+#include <mudock/compute/geometric_transform.hpp>
 #include <mudock/compute/ligand_placement.hpp>
-#include <mudock/compute/stage.hpp>
-#include <mudock/devices.hpp>
+#include <mudock/data_formats/pipeline_data.hpp>
+#include <mudock/data_formats/soa_buffer.hpp>
 #include <mudock/molecule.hpp>
+#include <utility>
 
 namespace mudock {
 
   struct pipeline {
-    pipeline(std::shared_ptr<dynamic_molecule> _protein,
-             ligand_placement _placement = {}):
-        protein(_protein), placement(_placement) {}
-
-    template<typename queue_type>
-    stage<queue_type> get_pipeline(const knobs&,
-                                   const int,
-                                   const device_type,
-                                   std::shared_ptr<data_store<queue_type>>,
-                                   dynamic_molecule&) {}
-
-    template<typename queue_type>
-    static int get_batch_size(const int, std::shared_ptr<queue_type>, const knobs&, const size_t) {
-      return 1;
-    }
+    pipeline(std::shared_ptr<dynamic_molecule> protein, ligand_placement placement = {})
+        : protein(std::move(protein)), placement(placement) {}
 
   protected:
     std::shared_ptr<dynamic_molecule> protein;
     ligand_placement placement;
   };
 
-  template<template<typename, typename> typename scoring_t>
-  struct scoring_pipeline: pipeline {
-    using pipeline::pipeline;
-    using pipeline_data_layouts = scoring_data_layouts;
-    scoring_pipeline(std::shared_ptr<dynamic_molecule> protein_ptr, ligand_placement placement_config = {})
-        : pipeline(std::move(protein_ptr), placement_config) {}
+  template<typename scoring_t>
+  struct scoring_pipeline_data: ScoringData<scoring_t::template data_layout> {
+    using base_type = ScoringData<scoring_t::template data_layout>;
+    using base_type::base_type;
+    static constexpr bool standalone_scoring_pipeline = true;
 
-    template<typename queue_type>
-    scoring_t<queue_type, scoring_data_layouts> get_pipeline(const knobs& conf,
-                                       const int id,
-                                       const device_type dev_type,
-                                       std::shared_ptr<data_store<queue_type, protein_data_layouts>> protein_data) {
-        return scoring_t<queue_type, scoring_data_layouts>(
-          std::make_shared<mudock::data_store<queue_type, scoring_data_layouts>>(
-                                       conf, id, dev_type),
-                                   protein_data,
-                                   *protein,
-                                   placement);
-    }
+    template<typename Batch>
+    static auto batch_sizes(const Batch& batch, const knobs& conf) {
+      std::array<typename base_type::size_type, base_type::blocksNumber> sizes{};
+      std::size_t index = 0;
+      const int ligands = batch.num_ligands;
+      const int atoms = batch.batch_max_atoms;
+      const int poses = std::max(1, static_cast<int>(conf.population_number));
+      const int total_atoms = ligands * atoms;
+      const auto scoring_sizes = scoring_t::batch_sizes(batch, conf);
+      static_assert(3 + scoring_sizes.size() == sizes.size());
 
-    template<typename queue_type>
-    static int get_batch_size(const int atoms,
-                              std::shared_ptr<queue_type> q,
-                              const knobs& conf,
-                              const size_t max_mem = 1000000000) {
-        const size_t mem_per_ligand =
-          static_cast<size_t>(scoring_t<queue_type, scoring_data_layouts>::get_ligand_mem(atoms, conf));
-      const size_t max_bucket_size = std::max<size_t>(1, max_mem / mem_per_ligand);
-      mudock::stage_bucket_trace("PIPELINE(",
-                                 scoring_t<queue_type, scoring_data_layouts>::stage_name,
-                                 ") pre-resolve for ",
-                                 atoms,
-                                 " atoms: mem_budget=",
-                                 max_mem,
-                                 " B, mem_per_ligand=",
-                                 mem_per_ligand,
-                                 " B, max_bucket_size=",
-                                 max_bucket_size,
-                                 ", estimated_worker_batch_bytes=",
-                                 max_bucket_size * mem_per_ligand);
-      return resolve_stage_bucket_size(
-          scoring_t<queue_type, scoring_data_layouts>::stage_name,
-          atoms,
-          max_bucket_size,
-          mem_per_ligand,
-          q->honors_stage_bucket_policy(),
-          [&]() {
-            return scoring_t<queue_type, scoring_data_layouts>::get_batch_size(atoms, q, conf, max_bucket_size);
-          });
+      sizes[index++] = total_atoms * poses;
+      sizes[index++] = ligands;
+      sizes[index++] = ligands * poses;
+      for (const auto size: scoring_sizes)
+        sizes[index++] = size;
+      return sizes;
     }
   };
 
-  template<template<typename, typename> typename scoring_t>
-  struct genetic_scoring_pipeline: pipeline {
+  template<typename scoring_t>
+  struct scoring_pipeline: pipeline {
     using pipeline::pipeline;
-    using pipeline_data_layouts = genetic_data_layouts;
-    genetic_scoring_pipeline(std::shared_ptr<dynamic_molecule> protein_ptr,
-                             ligand_placement placement_config = {})
+    using pipeline_data_layouts = scoring_pipeline_data<scoring_t>;
+
+    scoring_pipeline(std::shared_ptr<dynamic_molecule> protein_ptr,
+                     ligand_placement placement_config = {})
         : pipeline(std::move(protein_ptr), placement_config) {}
 
     template<typename queue_type>
-    genetic<queue_type, scoring_t, genetic_data_layouts> get_pipeline(const knobs& conf,
-                                                const int id,
-                                                const device_type dev_type,
-                                                std::shared_ptr<data_store<queue_type, protein_data_layouts>> protein_data) {
-        auto q = std::make_shared<mudock::data_store<queue_type, genetic_data_layouts>>(
-          conf, id, dev_type);
-        return genetic<queue_type, scoring_t, genetic_data_layouts>(
-          q, *protein, scoring_t<queue_type, genetic_data_layouts>(q, protein_data, *protein, ligand_placement{ligand_placement_mode::preserve, std::nullopt}),
+    auto get_pipeline(const knobs& conf,
+                      const int id,
+                      const device_type dev_type,
+                      std::shared_ptr<soa_buffer<ProteinData<>, queue_type>> protein_data,
+                      const std::size_t capacity_bytes = 1000000000) {
+      using scoring_stage = typename scoring_t::template stage<queue_type, pipeline_data_layouts>;
+      return scoring_stage(
+          std::make_shared<soa_buffer<pipeline_data_layouts, queue_type>>(
+              conf, id, dev_type, capacity_bytes),
+          protein_data,
+          *protein,
           placement);
     }
 
     template<typename queue_type>
     static int get_batch_size(const int atoms,
-                              std::shared_ptr<queue_type> q,
                               const knobs& conf,
-                              const size_t max_mem = 1000000000) {
-      const size_t mem_per_ligand =
-          static_cast<size_t>(genetic<queue_type, scoring_t>::get_ligand_mem(atoms, conf));
-      const size_t max_bucket_size = std::max<size_t>(1, max_mem / mem_per_ligand);
-      mudock::stage_bucket_trace("PIPELINE(",
-                                 genetic<queue_type, scoring_t>::stage_name,
-                                 ") pre-resolve for ",
-                                 atoms,
-                                 " atoms: mem_budget=",
-                                 max_mem,
-                                 " B, mem_per_ligand=",
-                                 mem_per_ligand,
-                                 " B, max_bucket_size=",
-                                 max_bucket_size,
-                                 ", estimated_worker_batch_bytes=",
-                                 max_bucket_size * mem_per_ligand);
-      return resolve_stage_bucket_size(
-          genetic<queue_type, scoring_t>::stage_name,
-          atoms,
-          max_bucket_size,
-          mem_per_ligand,
-          q->honors_stage_bucket_policy(),
-          [&]() { return genetic<queue_type, scoring_t>::get_batch_size(atoms, q, conf, max_bucket_size); });
+                              const std::size_t max_mem = 1000000000) {
+      using scoring_stage = typename scoring_t::template stage<queue_type, pipeline_data_layouts>;
+      const std::size_t mem_per_ligand =
+          static_cast<std::size_t>(scoring_stage::get_ligand_mem(atoms, conf));
+      const std::size_t max_bucket_size = std::max<std::size_t>(1, max_mem / mem_per_ligand);
+      stage_bucket_trace("PIPELINE(",
+                         scoring_stage::stage_name,
+                         ") pre-resolve for ",
+                         atoms,
+                         " atoms: mem_budget=",
+                         max_mem,
+                         " B, mem_per_ligand=",
+                         mem_per_ligand,
+                         " B, max_bucket_size=",
+                         max_bucket_size,
+                         ", estimated_worker_batch_bytes=",
+                         max_bucket_size * mem_per_ligand);
+      return resolve_stage_bucket_size(scoring_stage::stage_name,
+                                       atoms,
+                                       max_bucket_size,
+                                       mem_per_ligand,
+                                       false,
+                                       [] { return batch_multiple{}; });
     }
   };
 
-  using adt_score_pipeline   = scoring_pipeline<adt_score>;
-  using genetic_adt_pipeline = genetic_scoring_pipeline<adt_score>;
-} // namespace mudock
+  template<typename geometry_t, typename scoring_t>
+  struct genetic_pipeline_data:
+      GeneticData<geometry_t::template data_layout, scoring_t::template data_layout> {
+    using base_type = GeneticData<geometry_t::template data_layout,
+                                  scoring_t::template data_layout>;
+    using base_type::base_type;
+    static constexpr bool standalone_scoring_pipeline = false;
+
+    template<typename Batch>
+    static auto batch_sizes(const Batch& batch, const knobs& conf) {
+      std::array<typename base_type::size_type, base_type::blocksNumber> sizes{};
+      std::size_t index = 0;
+      const int ligands = batch.num_ligands;
+      const int atoms = batch.batch_max_atoms;
+      const int poses = std::max(1, static_cast<int>(conf.population_number));
+      const int total_atoms = ligands * atoms;
+      const auto geometry_sizes = geometry_t::batch_sizes(batch, conf);
+      const auto scoring_sizes = scoring_t::batch_sizes(batch, conf);
+      static_assert(6 + geometry_sizes.size() + scoring_sizes.size() == sizes.size());
+
+      sizes[index++] = total_atoms;
+      sizes[index++] = total_atoms * poses;
+      sizes[index++] = ligands;
+      sizes[index++] = ligands * poses;
+      sizes[index++] = ligands * poses;
+      sizes[index++] = ligands;
+      for (const auto size: geometry_sizes)
+        sizes[index++] = size;
+      for (const auto size: scoring_sizes)
+        sizes[index++] = size;
+      return sizes;
+    }
+  };
+
+  template<typename scoring_t, typename geometry_t>
+  struct genetic_scoring_pipeline: pipeline {
+    using pipeline::pipeline;
+    using pipeline_data_layouts = genetic_pipeline_data<geometry_t, scoring_t>;
+
+    genetic_scoring_pipeline(std::shared_ptr<dynamic_molecule> protein_ptr,
+                             ligand_placement placement_config = {})
+        : pipeline(std::move(protein_ptr), placement_config) {}
+
+    template<typename queue_type>
+    auto get_pipeline(const knobs& conf,
+                      const int id,
+                      const device_type dev_type,
+                      std::shared_ptr<soa_buffer<ProteinData<>, queue_type>> protein_data,
+                      const std::size_t capacity_bytes = 1000000000) {
+      using genetic_stage = genetic<queue_type, scoring_t, geometry_t, pipeline_data_layouts>;
+      using scoring_stage = typename scoring_t::template stage<queue_type, pipeline_data_layouts>;
+      auto data = std::make_shared<soa_buffer<pipeline_data_layouts, queue_type>>(
+          conf, id, dev_type, capacity_bytes);
+      return genetic_stage(
+          data,
+          *protein,
+          scoring_stage(data,
+                        protein_data,
+                        *protein,
+                        ligand_placement{ligand_placement_mode::preserve, std::nullopt}),
+          placement);
+    }
+
+    template<typename queue_type>
+    static int get_batch_size(const int atoms,
+                              const knobs& conf,
+                              const std::size_t max_mem = 1000000000) {
+      using genetic_stage = genetic<queue_type, scoring_t, geometry_t, pipeline_data_layouts>;
+      const std::size_t mem_per_ligand =
+          static_cast<std::size_t>(genetic_stage::get_ligand_mem(atoms, conf));
+      const std::size_t max_bucket_size = std::max<std::size_t>(1, max_mem / mem_per_ligand);
+      stage_bucket_trace("PIPELINE(",
+                         genetic_stage::stage_name,
+                         ") pre-resolve for ",
+                         atoms,
+                         " atoms: mem_budget=",
+                         max_mem,
+                         " B, mem_per_ligand=",
+                         mem_per_ligand,
+                         " B, max_bucket_size=",
+                         max_bucket_size,
+                         ", estimated_worker_batch_bytes=",
+                         max_bucket_size * mem_per_ligand);
+      return resolve_stage_bucket_size(genetic_stage::stage_name,
+                                       atoms,
+                                       max_bucket_size,
+                                       mem_per_ligand,
+                                       false,
+                                       [] { return batch_multiple{}; });
+    }
+  };
+
+  using adt_score_pipeline = scoring_pipeline<adt_score>;
+  using genetic_adt_pipeline = genetic_scoring_pipeline<adt_score, geometric>;
+
+}  // namespace mudock

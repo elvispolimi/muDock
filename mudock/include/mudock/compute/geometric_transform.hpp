@@ -12,7 +12,8 @@
 #include <mudock/log.hpp>
 #if !defined(__CUDACC__) && !defined(__HIPCC__)
   #include <mudock/compute/buffer_utils.hpp>
-  #include <mudock/data_formats/data_store.hpp>
+  #include <mudock/data_formats/soa_buffer.hpp>
+  #include <mudock/data_formats/geometric_soa.hpp>
   #include <mudock/compute/transform.hpp>
 #endif
 #include <mudock/cpp_implementation/centroid.hpp>
@@ -69,7 +70,6 @@ namespace mudock {
           q(q_) {}
 
     void operator()();
-    inline void set_chromosomes_buffer(const chromosome* chromosomes_b_) { chromosomes_b = chromosomes_b_; }
 
     geom_kernel(const geom_kernel&)            = default;
     geom_kernel(geom_kernel&&)                 = default;
@@ -100,27 +100,18 @@ namespace mudock {
   };
 
 #if !defined(__CUDACC__) && !defined(__HIPCC__)
-  template<typename queue_t, typename layout_set = all_data_layouts>
+  template<typename queue_t, typename layout_set>
     requires std::derived_from<queue_t, queue>
-  struct geometric: public transform<queue_t, layout_set> {
-    geometric(std::shared_ptr<data_store<queue_t, layout_set>> _data, dynamic_molecule& protein,
+  struct geometric_stage: public transform<queue_t, layout_set> {
+    geometric_stage(std::shared_ptr<soa_buffer<layout_set, queue_t>> _data, dynamic_molecule& protein,
               ligand_placement _placement = {})
         : transform<queue_t, layout_set>(_data),
-          geometry_data(_data->get_queue()),
           protein_center(protein.get_center()),
           placement(_placement) {};
 
     void prepare(batch<static_molecule>& batch) {
       batch_ligands                           = batch.num_ligands;
       batch_atoms                             = batch.batch_max_atoms;
-      const int batch_rotamers                = batch_atoms - 3;
-      const std::size_t tot_atoms_in_batch = static_cast<std::size_t>(batch_ligands) *
-                                             static_cast<std::size_t>(batch_atoms);
-      const std::size_t tot_rotamers_atoms_in_batch =
-          tot_atoms_in_batch * static_cast<std::size_t>(batch_rotamers);
-      const std::size_t tot_rotamers_in_batch =
-          static_cast<std::size_t>(batch_ligands) * static_cast<std::size_t>(batch_rotamers);
-      auto q                                  = (*this->data).get_queue();
       const auto chromsomes_per_ligand =
           std::max(1, static_cast<int>((*this->data).configuration.population_number));
       const auto expected_chromosomes =
@@ -130,12 +121,7 @@ namespace mudock {
                  expected_chromosomes &&
              "Chromosomes buffer not allocated before geom transform construction");
 
-      geometry_data.alloc(tot_rotamers_atoms_in_batch,
-                          batch_ligands + 1,
-                          static_cast<int>(tot_rotamers_in_batch),
-                          static_cast<int>(tot_rotamers_in_batch),
-                          batch_ligands + 1);
-      auto geometry_host_view = geometry_data.host_view();
+      auto geometry_host_view = this->data->host_view().geometry();
       geometry_host_view.fragments_start().values()[0] = 0;
       geometry_host_view.fragments_indices_start().values()[0] = 0;
 
@@ -169,53 +155,13 @@ namespace mudock {
         geometry_host_view.fragments_indices_start().values()[ligand_index + 1] =
             static_cast<int>(geometry_host_view.fragments_indices_start().values()[ligand_index] + num_rotamers);
       }
-      geometry_data.copy_host2device();
-
       load_num_rotamers<queue_t>(batch, this->data);
       load_num_atoms<queue_t>(batch, this->data);
       load_coords<queue_t>(batch, this->data);
-      this->data->copy_host2device();
 
-      // Binding
-        auto batch_view = this->data->device_view().batch_info();
-        auto genetic_view = this->data->device_view().genetic();
-        auto coordinates_view = this->data->device_view().coordinates();
-        auto  data_view = this->data->device_view().scoring_coordinates();
-        auto geometry_view = geometry_data.device_view();
-        chromosome* chromosomes_p = genetic_view.chromosomes().data();
-        int* num_atoms_p = batch_view.num_atoms().data();
-        int* num_rotamers_p = batch_view.num_rotamers().data();
-        const fp_type* x_coords_p = coordinates_view.x().data();
-        const fp_type* y_coords_p = coordinates_view.y().data();
-        const fp_type* z_coords_p = coordinates_view.z().data();
-        fp_type* x_data_p =  data_view.x().data();
-        fp_type* y_data_p =  data_view.y().data();
-        fp_type* z_data_p =  data_view.z().data();
-        int* ligand_fragments_p = geometry_view.fragments().values().data();
-        int* ligand_fragments_start_p = geometry_view.fragments_start().values().data();
-        int* frag_indices_start_p = geometry_view.fragments_indices_start().values().data();
-        int* frag_start_indices_p = geometry_view.fragments_start_atoms().values().data();
-        int* frag_stop_indices_p = geometry_view.fragments_stop_atoms().values().data();
-
-      kernel = std::make_unique<geom_kernel<queue_t>>(batch_ligands,
-                                                      batch_atoms,
-                                                      chromsomes_per_ligand,
-                                                      chromosomes_p,
-                                                      num_atoms_p,
-                                                      num_rotamers_p,
-                                                      x_coords_p,
-                                                      y_coords_p,
-                                                      z_coords_p,
-                                                      x_data_p,
-                                                      y_data_p,
-                                                      z_data_p,
-                                                      ligand_fragments_p,
-                                                      ligand_fragments_start_p,
-                                                      frag_indices_start_p,
-                                                      frag_start_indices_p,
-                                                      frag_stop_indices_p,
-                                                      q);
     }
+
+    void set_chromosomes_buffer(const chromosome* chromosomes) { chromosomes_ = chromosomes; }
 
     void operator()() {
       assert(
@@ -223,15 +169,33 @@ namespace mudock {
            0) &&
           "Number of chromosomes per ligand is not a multiple of the number of ligands expected to be docked");
 
-      assert(kernel && "Kernel method not yet prepared");
-      (*kernel)();
+      auto batch_view = this->data->device_view().batch_info();
+      auto genetic_view = this->data->device_view().genetic();
+      auto data_view = this->data->device_view().scoring_coordinates();
+      auto coordinates = this->data->device_view().coordinates();
+      auto geometry = this->data->device_view().geometry();
+      const int chromosomes_per_ligand =
+          std::max(1, static_cast<int>(this->data->configuration.population_number));
+      geom_kernel<queue_t> kernel(batch_ligands,
+                                  batch_atoms,
+                                  chromosomes_per_ligand,
+                                  chromosomes_ ? chromosomes_ : genetic_view.chromosomes().data(),
+                                  batch_view.num_atoms().data(),
+                                  batch_view.num_rotamers().data(),
+                                  coordinates.x().data(),
+                                  coordinates.y().data(),
+                                  coordinates.z().data(),
+                                  data_view.x().data(),
+                                  data_view.y().data(),
+                                  data_view.z().data(),
+                                  geometry.fragments().values().data(),
+                                  geometry.fragments_start().values().data(),
+                                  geometry.fragments_indices_start().values().data(),
+                                  geometry.fragments_start_atoms().values().data(),
+                                  geometry.fragments_stop_atoms().values().data(),
+                                  this->data->get_queue());
+      kernel();
     };
-
-    inline void set_chromosomes_buffer(const chromosome* chromosomes_b_) {
-      if (kernel) {
-        kernel->set_chromosomes_buffer(chromosomes_b_);
-      }
-    }
 
     static std::size_t get_shared_ligand_mem(const int max_atoms, const knobs conf) {
       const int chromosomes_per_ligand = std::max(1, static_cast<int>(conf.population_number));
@@ -255,36 +219,12 @@ namespace mudock {
       return get_shared_ligand_mem(max_atoms, conf) + get_private_ligand_mem(max_atoms, conf);
     }
 
-    static batch_multiple get_batch_size(const int atoms,
-                                         std::shared_ptr<queue_t> q,
-                                         const knobs& conf,
-                                         const size_t max_bucket_size) {
-      (void) conf;
-      const auto plain_multiple_info =
-          normalize_batch_multiple(get_geom_transform_batch_multiple<queue_t>(atoms, q));
-      mudock::stage_bucket_trace("GEOM stage plain multiple for ",
-                                 atoms,
-                                 " atoms -> total=",
-                                 plain_multiple_info.total_multiple(),
-                                 " (active_blocks_per_sm=",
-                                 plain_multiple_info.active_blocks_per_sm,
-                                 ", num_sms=",
-                                 plain_multiple_info.num_sms,
-                                 ")",
-                                 " (max_bucket_size hint=",
-                                 max_bucket_size,
-                                 ")");
-      return plain_multiple_info;
-    }
-
   private:
-    soa_buffer<GeometryData<>, queue_t> geometry_data;
-
     int batch_ligands;
     int batch_atoms;
     point<fp_type, 3> protein_center;
     ligand_placement placement;
-    std::unique_ptr<geom_kernel<queue_t>> kernel;
+    const chromosome* chromosomes_ = nullptr;
 
     void teardown_impl(batch<static_molecule>& batch) {
       const auto chromsomes_per_ligand =
@@ -301,6 +241,33 @@ namespace mudock {
         std::memcpy(ligand.z(),  data_view.z().data() + stride_atoms, num_atoms * sizeof(fp_type));
       }
     };
+  };
+#endif
+
+#if !defined(__CUDACC__) && !defined(__HIPCC__)
+  struct geometric {
+    template<std::size_t ALIGNMENT, bool ALIGNMENT_ENFORCEMENT>
+    using data_layout = GeometryData<ALIGNMENT, ALIGNMENT_ENFORCEMENT>;
+
+    template<typename queue_type, typename layout_set>
+    using stage = geometric_stage<queue_type, layout_set>;
+
+    using data_layout_type = GeometryData<>;
+
+    template<typename Batch>
+    static auto batch_sizes(const Batch& batch, const knobs&) {
+      std::array<typename data_layout_type::size_type, data_layout_type::blocksNumber> sizes{};
+      const int ligands = batch.num_ligands;
+      const int atoms = batch.batch_max_atoms;
+      const int rotamers = atoms - 3;
+      const int total_rotamers = ligands * rotamers;
+      sizes[0] = ligands * atoms * rotamers;
+      sizes[1] = ligands + 1;
+      sizes[2] = total_rotamers;
+      sizes[3] = total_rotamers;
+      sizes[4] = ligands + 1;
+      return sizes;
+    }
   };
 #endif
 } // namespace mudock
