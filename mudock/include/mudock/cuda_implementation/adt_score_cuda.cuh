@@ -1,6 +1,7 @@
 #pragma once
 
 #include <mudock/compute/adt_score.hpp>
+#include <mudock/compute/batch_multiple.hpp>
 #include <mudock/cuda_implementation/queue_cuda.cuh>
 
 namespace mudock {

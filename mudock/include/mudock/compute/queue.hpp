@@ -1,12 +1,16 @@
 #pragma once
 
 #include <cstddef>
+#include <atomic>
+#include <memory>
 #include <mudock/devices.hpp>
 
 namespace mudock {
 
   struct queue {
-    queue(const int _id, const device_type d_t): id(_id), dev_type(d_t) {};
+    queue(const int _id,
+          const device_type d_t)
+        : id(_id), dev_type(d_t) {};
     virtual ~queue() = default;
 
     queue(const queue&)            = delete;
@@ -21,9 +25,9 @@ namespace mudock {
     // void launch_kernel(void* f, void* args[] = nullptr, int batch = 0) {
     //   this->launch_kernel_impl(f, args, std::string_view{Region}, batch);
     // }
-    // Allocation requires a null pointer; object<T> owns growth/free policy.
+    // Allocation requires a null pointer; size is used by backends tracking allocation totals.
     virtual void alloc(void**, const size_t)                          = 0;
-    virtual void free(void**)                                         = 0;
+    virtual void free(void**, const size_t bytes = 0)                  = 0;
     virtual void set_to_value(void*, const size_t, const char)        = 0;
     virtual void copy_host2device(const void*, void*, const size_t)   = 0;
     virtual void copy_device2host(const void*, void*, const size_t)   = 0;
@@ -33,7 +37,6 @@ namespace mudock {
 
     virtual bool obj_required() = 0;
 
-    virtual bool honors_stage_bucket_policy() const = 0;
 
     virtual void synchronize() = 0;
 

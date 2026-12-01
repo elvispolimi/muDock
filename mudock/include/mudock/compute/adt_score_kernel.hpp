@@ -1,15 +1,19 @@
 #pragma once
 
-#include <concepts>
 #include <memory>
 #include <mudock/compute/queue.hpp>
 #include <mudock/type_alias.hpp>
 
 namespace mudock {
-  // TODO check maybe the kernel can be fused togheter with main adt score
+  struct queue_cpp;
+  struct queue_cuda;
+  struct queue_hip;
+  struct queue_sycl;
+  struct queue_gh;
+  struct queue_xsimd;
+
   // May become an issue to keep separate the TU and the CUDA/etc dependencies
   template<typename queue_type>
-    requires std::derived_from<queue_type, queue>
   struct adt_score_kernel {
     static constexpr char adt_region_name[] = "adt_score_kernel";
     adt_score_kernel(const int scores_per_ligand_,
@@ -18,9 +22,9 @@ namespace mudock {
                      const int *__restrict__ num_atoms_b_,
                      const int *__restrict__ num_rotamers_b_,
                      const int *__restrict__ num_nonbonds_b_,
-                     const fp_type *__restrict__ x_scratch_b_,
-                     const fp_type *__restrict__ y_scratch_b_,
-                     const fp_type *__restrict__ z_scratch_b_,
+                     const fp_type *__restrict__ x_data_b_,
+                     const fp_type *__restrict__ y_data_b_,
+                     const fp_type *__restrict__ z_data_b_,
                      const fp_type *__restrict__ vols_b_,
                      const fp_type *__restrict__ solpars_b_,
                      const fp_type *__restrict__ charges_b_,
@@ -45,9 +49,9 @@ namespace mudock {
           num_atoms_b(num_atoms_b_),
           num_rotamers_b(num_rotamers_b_),
           num_nonbonds_b(num_nonbonds_b_),
-          x_scratch_b(x_scratch_b_),
-          y_scratch_b(y_scratch_b_),
-          z_scratch_b(z_scratch_b_),
+          x_data_b(x_data_b_),
+          y_data_b(y_data_b_),
+          z_data_b(z_data_b_),
           vols_b(vols_b_),
           solpars_b(solpars_b_),
           charges_b(charges_b_),
@@ -83,9 +87,9 @@ namespace mudock {
     const int *__restrict__ num_atoms_b;
     const int *__restrict__ num_rotamers_b;
     const int *__restrict__ num_nonbonds_b;
-    const fp_type *__restrict__ x_scratch_b;
-    const fp_type *__restrict__ y_scratch_b;
-    const fp_type *__restrict__ z_scratch_b;
+    const fp_type *__restrict__ x_data_b;
+    const fp_type *__restrict__ y_data_b;
+    const fp_type *__restrict__ z_data_b;
     const fp_type *__restrict__ vols_b;
     const fp_type *__restrict__ solpars_b;
     const fp_type *__restrict__ charges_b;
@@ -105,5 +109,12 @@ namespace mudock {
     fp_type *__restrict__ scores_b;
     std::shared_ptr<queue_type> q;
   };
+
+  template<> void adt_score_kernel<queue_cpp>::operator()();
+  template<> void adt_score_kernel<queue_cuda>::operator()();
+  template<> void adt_score_kernel<queue_hip>::operator()();
+  template<> void adt_score_kernel<queue_sycl>::operator()();
+  template<> void adt_score_kernel<queue_gh>::operator()();
+  template<> void adt_score_kernel<queue_xsimd>::operator()();
 
 } // namespace mudock

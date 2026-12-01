@@ -9,7 +9,7 @@
 #include <mudock/compute/adt_score.hpp>
 #include <mudock/compute/manager.hpp>
 #include <mudock/compute/pipeline.hpp>
-#include <mudock/compute/scratchpad.hpp>
+#include <mudock/data_formats/soa_buffer.hpp>
 #include <mudock/format/reader.hpp>
 #include <mudock/knobs.hpp>
 #include <mudock/log.hpp>

@@ -3,6 +3,7 @@
 #include <atomic>
 #include <functional>
 #include <memory>
+#include <functional>
 #include <mudock/compute/reorder_buffer.hpp>
 #include <mudock/compute/safe_queue.hpp>
 #include <mudock/compute/stage.hpp>

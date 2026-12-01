@@ -8,7 +8,6 @@
 #include <mudock/cpp_implementation/chromosome.hpp>
 #include <mudock/type_alias.hpp>
 #include <stdexcept>
-#include <tuple>
 #include <type_traits>
 #include <vector>
 
@@ -21,9 +20,9 @@ namespace mudock {
     ELEMENTS,
     CHROMOSOMES,
     SCORES,
-    X_SCRATCH,
-    Y_SCRATCH,
-    Z_SCRATCH,
+    X_WORK,
+    Y_WORK,
+    Z_WORK,
     NUM_ATOMS,
     NUM_ROTAMERS,
     PROT_MIN,
@@ -35,14 +34,9 @@ namespace mudock {
     PROT_GRID_MAPS
   };
 
-  using buffer_type_list = std::tuple<fp_type, int, chromosome>;
-
-  template<typename T, typename... Ts>
-  constexpr bool is_in_tuple_v = (std::same_as<T, Ts> || ...);
-
   template<typename T>
-  concept buffer_type_allowed =
-      []<typename... Ts>(std::tuple<Ts...>*) { return is_in_tuple_v<T, Ts...>; }((buffer_type_list*) nullptr);
+  concept buffer_type_allowed = std::same_as<T, fp_type> || std::same_as<T, int> ||
+                                std::same_as<T, chromosome>;
 
   template<buffer_data_type buff_t, class T>
     requires buffer_type_allowed<T>
@@ -77,16 +71,16 @@ namespace mudock {
     using type = buffer_type_traits_impl<buffer_data_type::SCORES, fp_type>::type;
   };
   template<>
-  struct buffer_type_traits<buffer_data_type::X_SCRATCH> {
-    using type = buffer_type_traits_impl<buffer_data_type::X_SCRATCH, fp_type>::type;
+  struct buffer_type_traits<buffer_data_type::X_WORK> {
+    using type = buffer_type_traits_impl<buffer_data_type::X_WORK, fp_type>::type;
   };
   template<>
-  struct buffer_type_traits<buffer_data_type::Y_SCRATCH> {
-    using type = buffer_type_traits_impl<buffer_data_type::Y_SCRATCH, fp_type>::type;
+  struct buffer_type_traits<buffer_data_type::Y_WORK> {
+    using type = buffer_type_traits_impl<buffer_data_type::Y_WORK, fp_type>::type;
   };
   template<>
-  struct buffer_type_traits<buffer_data_type::Z_SCRATCH> {
-    using type = buffer_type_traits_impl<buffer_data_type::Z_SCRATCH, fp_type>::type;
+  struct buffer_type_traits<buffer_data_type::Z_WORK> {
+    using type = buffer_type_traits_impl<buffer_data_type::Z_WORK, fp_type>::type;
   };
   template<>
   struct buffer_type_traits<buffer_data_type::NUM_ATOMS> {
