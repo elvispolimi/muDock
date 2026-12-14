@@ -20,14 +20,13 @@ namespace mudock {
                       SOA_COLUMN(chromosome, chromosomes),
                       SOA_COLUMN(fp_type, scores))
 
+  // These layouts take geometry/scoring layout templates; alignment parameters are added by the macro.
   GENERATE_SOA_BLOCKS_TEMPLATE(
       GeneticData,
-      (template <template <std::size_t, bool> class GeometryLayout,
-                 template <std::size_t, bool> class ScoringLayout,
-                 std::size_t ALIGNMENT = mudock::soa::CacheLineSize::defaultSize,
-                 bool ALIGNMENT_ENFORCEMENT = mudock::soa::AlignmentEnforcement::relaxed>),
-      (GeometryLayout, ScoringLayout, ALIGNMENT, ALIGNMENT_ENFORCEMENT),
-      (GeometryLayout, ScoringLayout, VIEW_ALIGNMENT, VIEW_ALIGNMENT_ENFORCEMENT),
+      (template <std::size_t, bool> class GeometryLayout,
+       template <std::size_t, bool> class ScoringLayout),
+      (GeometryLayout, ScoringLayout),
+      (GeometryLayout, ScoringLayout),
       SOA_BLOCK(coordinates, Coordinates),
       SOA_BLOCK(scoring_coordinates, Coordinates),
       SOA_BLOCK(batch_info, BatchInfo),
@@ -39,11 +38,9 @@ namespace mudock {
 
   GENERATE_SOA_BLOCKS_TEMPLATE(
       ScoringData,
-      (template <template <std::size_t, bool> class ScoringLayout,
-                 std::size_t ALIGNMENT = mudock::soa::CacheLineSize::defaultSize,
-                 bool ALIGNMENT_ENFORCEMENT = mudock::soa::AlignmentEnforcement::relaxed>),
-      (ScoringLayout, ALIGNMENT, ALIGNMENT_ENFORCEMENT),
-      (ScoringLayout, VIEW_ALIGNMENT, VIEW_ALIGNMENT_ENFORCEMENT),
+      (template <std::size_t, bool> class ScoringLayout),
+      (ScoringLayout),
+      (ScoringLayout),
       SOA_BLOCK(scoring_coordinates, Coordinates),
       SOA_BLOCK(batch_info, BatchInfo),
       SOA_BLOCK(scores, Scores),

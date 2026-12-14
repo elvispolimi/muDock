@@ -603,6 +603,7 @@
       _ITERATE_ON_ALL(_DECLARE_MEMBERS_BLOCKS, ~, __VA_ARGS__)                                                         \
   };
 
+/* Convenience form when alignment is the only template configuration. */
 #define GENERATE_SOA_BLOCKS(CLASS, ...)                                                                                \
   _GENERATE_SOA_BLOCKS(                                                                                                 \
       CLASS,                                                                                                            \
@@ -612,6 +613,17 @@
       (VIEW_ALIGNMENT, VIEW_ALIGNMENT_ENFORCEMENT),                                                                    \
       __VA_ARGS__)
 
-#define GENERATE_SOA_BLOCKS_TEMPLATE(CLASS, TEMPLATE_PARAMETERS, TEMPLATE_ARGUMENTS, VIEW_TEMPLATE_ARGUMENTS, ...)   \
-  _GENERATE_SOA_BLOCKS(CLASS, TEMPLATE_PARAMETERS, TEMPLATE_ARGUMENTS, VIEW_TEMPLATE_ARGUMENTS, __VA_ARGS__)
+/* Use when CLASS has additional template parameters, such as template-template layout parameters.
+ * Pass their declarations, class arguments, and view arguments. The standard alignment parameters are appended
+ * automatically, with the same defaults and behavior as GENERATE_SOA_BLOCKS.
+ */
+#define GENERATE_SOA_BLOCKS_TEMPLATE(CLASS, TEMPLATE_PARAMETERS, TEMPLATE_ARGUMENTS, VIEW_TEMPLATE_ARGUMENTS, ...)  \
+  _GENERATE_SOA_BLOCKS(                                                                                            \
+      CLASS,                                                                                                       \
+      (template <BOOST_PP_REMOVE_PARENS(TEMPLATE_PARAMETERS),                                                      \
+                 std::size_t ALIGNMENT = mudock::soa::CacheLineSize::defaultSize,                                 \
+                 bool ALIGNMENT_ENFORCEMENT = mudock::soa::AlignmentEnforcement::relaxed>),                       \
+      (BOOST_PP_REMOVE_PARENS(TEMPLATE_ARGUMENTS), ALIGNMENT, ALIGNMENT_ENFORCEMENT),                              \
+      (BOOST_PP_REMOVE_PARENS(VIEW_TEMPLATE_ARGUMENTS), VIEW_ALIGNMENT, VIEW_ALIGNMENT_ENFORCEMENT),              \
+      __VA_ARGS__)
 // clang-format on
