@@ -13,43 +13,12 @@
 
 namespace mudock {
 
-  namespace detail {
-
-    template<typename SoA>
-    struct soa_layout_traits {
-      using size_type = typename SoA::size_type;
-      static constexpr bool is_blocks = requires { SoA::blocksNumber; };
-
-      template<typename... SizeArgs>
-      static auto compute_data_size(const SizeArgs&... sizes) {
-        if constexpr (is_blocks) {
-          static_assert(sizeof...(SizeArgs) == static_cast<std::size_t>(SoA::blocksNumber));
-          return SoA::computeDataSize(std::array<size_type, SoA::blocksNumber>{sizes...});
-        } else {
-          static_assert(sizeof...(SizeArgs) == 1);
-          return SoA::computeDataSize(sizes...);
-        }
-      }
-
-      template<typename... SizeArgs>
-      static SoA make_layout(std::byte* data, const SizeArgs&... sizes) {
-        if constexpr (is_blocks) {
-          static_assert(sizeof...(SizeArgs) == static_cast<std::size_t>(SoA::blocksNumber));
-          return SoA(data, std::array<size_type, SoA::blocksNumber>{sizes...});
-        } else {
-          static_assert(sizeof...(SizeArgs) == 1);
-          return SoA(data, sizes...);
-        }
-      }
-    };
-
-  }  // namespace detail
-
   // Owns the host allocation and its layout/view.
   template<typename SoA>
   class soa_host_buffer {
   public:
     using size_type = typename SoA::size_type;
+    using size_array = std::array<size_type, SoA::blocksNumber>;
     using view_type = typename SoA::View;
     using size_result_type = decltype(std::declval<SoA&>().metadata().size());
 
@@ -59,12 +28,11 @@ namespace mudock {
     soa_host_buffer(soa_host_buffer&&) = default;
     soa_host_buffer& operator=(soa_host_buffer&&) = default;
 
-    template<typename... SizeArgs>
-    void bind(const SizeArgs&... sizes) {
-      const auto bytes = detail::soa_layout_traits<SoA>::compute_data_size(sizes...);
+    void bind(const size_array& sizes) {
+      const auto bytes = SoA::computeDataSize(sizes);
       if (bytes > capacity_)
         throw std::length_error("SOA layout exceeds its reserved host capacity");
-      soa_ = detail::soa_layout_traits<SoA>::make_layout(storage_.get(), sizes...);
+      soa_ = SoA(storage_.get(), sizes);
       view_ = view_type{soa_};
     }
 
@@ -95,6 +63,7 @@ namespace mudock {
   class soa_device_buffer {
   public:
     using size_type = typename SoA::size_type;
+    using size_array = std::array<size_type, SoA::blocksNumber>;
     using view_type = typename SoA::View;
     using size_result_type = decltype(std::declval<SoA&>().metadata().size());
 
@@ -135,9 +104,8 @@ namespace mudock {
       capacity_ = bytes;
     }
 
-    template<typename... SizeArgs>
-    void bind_or_alias(std::byte* host_data, const SizeArgs&... sizes) {
-      const auto bytes = detail::soa_layout_traits<SoA>::compute_data_size(sizes...);
+    void bind_or_alias(std::byte* host_data, const size_array& sizes) {
+      const auto bytes = SoA::computeDataSize(sizes);
       if (queue_->obj_required()) {
         if (bytes > capacity_)
           throw std::length_error("SOA layout exceeds its reserved device capacity");
@@ -148,7 +116,7 @@ namespace mudock {
         // allocation and copying the complete SoA.
         data_ = host_data;
       }
-      soa_ = detail::soa_layout_traits<SoA>::make_layout(data_, sizes...);
+      soa_ = SoA(data_, sizes);
       view_ = view_type{soa_};
     }
 
@@ -205,6 +173,7 @@ namespace mudock {
   class soa_buffer {
   public:
     using size_type = typename SoA::size_type;
+    using size_array = std::array<size_type, SoA::blocksNumber>;
     using view_type = typename SoA::View;
 
     explicit soa_buffer(std::shared_ptr<queue_type> queue, const knobs& conf = {})
@@ -239,17 +208,8 @@ namespace mudock {
       bind_dimensions(SoA::batch_sizes(batch, configuration));
     }
 
-    template<std::size_t N>
-    void bind_dimensions(const std::array<size_type, N>& sizes) {
-      static_assert(N == static_cast<std::size_t>(SoA::blocksNumber));
-      [&]<std::size_t... I>(std::index_sequence<I...>) {
-        bind(sizes[I]...);
-      }(std::make_index_sequence<N>{});
-    }
-
-    template<typename... SizeArgs>
-    void bind(const SizeArgs&... sizes) {
-      const auto bytes = detail::soa_layout_traits<SoA>::compute_data_size(sizes...);
+    void bind_dimensions(const size_array& sizes) {
+      const auto bytes = SoA::computeDataSize(sizes);
       if (bytes > capacity_limit_) {
         if (capacity_is_fixed_)
           throw std::length_error("SOA batch exceeds the worker buffer capacity");
@@ -257,8 +217,8 @@ namespace mudock {
         device_.reserve(bytes);
         capacity_limit_ = bytes;
       }
-      host_.bind(sizes...);
-      device_.bind_or_alias(host_.data(), sizes...);
+      host_.bind(sizes);
+      device_.bind_or_alias(host_.data(), sizes);
       host_view_ = typename soa_host_buffer<SoA>::view_type{host_.soa()};
       device_view_ = typename soa_device_buffer<SoA, queue_type>::view_type{device_.soa()};
     }
