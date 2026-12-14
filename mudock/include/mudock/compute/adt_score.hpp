@@ -32,13 +32,12 @@ namespace mudock {
 
 #if !defined(__CUDACC__) && !defined(__HIPCC__)
   // TODO check that the object type and the kernel impl are the same
-  template<typename queue_type, typename layout_set,
-           typename protein_layout_set>
+  template<typename queue_type, typename layout_set>
   struct adt_score_stage: public scoring<queue_type, layout_set> {
     static constexpr const char stage_name[] = "ADT";
 
     adt_score_stage(std::shared_ptr<soa_buffer<layout_set, queue_type>> _data,
-              std::shared_ptr<soa_buffer<protein_layout_set, queue_type>> _protein_data,
+              std::shared_ptr<soa_buffer<ProteinData<>, queue_type>> _protein_data,
               dynamic_molecule &protein,
               ligand_placement _placement = {})
         : scoring<queue_type, layout_set>(_data),
@@ -61,9 +60,9 @@ namespace mudock {
         std::memcpy(bounds.minimum().data(), adt_prot.get_min_p(), 3 * sizeof(fp_type));
         std::memcpy(bounds.maximum().data(), adt_prot.get_max_p(), 3 * sizeof(fp_type));
         std::memcpy(bounds.center().data(), adt_prot.get_center_p(), 3 * sizeof(fp_type));
-        dimensions.size_x()[0]   = static_cast<int>(adt_prot.get_size_x());
-        dimensions.size_xy()[0]  = static_cast<int>(adt_prot.get_size_xy());
-        dimensions.size_xyz()[0] = static_cast<int>(adt_prot.get_size_xyz());
+        dimensions.size_x()   = static_cast<int>(adt_prot.get_size_x());
+        dimensions.size_xy()  = static_cast<int>(adt_prot.get_size_xy());
+        dimensions.size_xyz() = static_cast<int>(adt_prot.get_size_xyz());
         std::memcpy(maps.maps().data(),
                     adt_prot.get_maps_pointer(),
                     adt_prot.get_map_flat_size() * num_autodock_grids() * sizeof(fp_type));
@@ -99,7 +98,7 @@ namespace mudock {
       num_nonbond_view.num_nonbond()[0] = 0;
 
       auto protein_host_view = protein_data->host_view();
-      const int map_flat_size = protein_host_view.protein_dimensions().size_xyz()[0];
+      const int map_flat_size = protein_host_view.protein_dimensions().size_xyz();
       for (int ligand_index{0}; ligand_index < batch_ligands; ++ligand_index) {
         auto &ligand = *batch.molecules[ligand_index];
 
@@ -179,9 +178,9 @@ namespace mudock {
               bounds.minimum().data(),
               bounds.maximum().data(),
               bounds.center().data(),
-              dimensions.size_x()[0],
-              dimensions.size_xy()[0],
-              dimensions.size_xyz()[0]};
+              dimensions.size_x(),
+              dimensions.size_xy(),
+              dimensions.size_xyz()};
     }
 
     void operator()() {
@@ -251,7 +250,7 @@ namespace mudock {
     int batch_ligands;
     int batch_atoms;
 
-    std::shared_ptr<soa_buffer<protein_layout_set, queue_type>> protein_data;
+    std::shared_ptr<soa_buffer<ProteinData<>, queue_type>> protein_data;
     point<fp_type, 3> protein_center;
     ligand_placement placement;
 
@@ -279,19 +278,16 @@ namespace mudock {
     using data_layout = AdtScoreData<ALIGNMENT, ALIGNMENT_ENFORCEMENT>;
 
     template<typename queue_type, typename layout_set>
-    using stage = adt_score_stage<queue_type, layout_set, ProteinData<>>;
+    using stage = adt_score_stage<queue_type, layout_set>;
 
     using data_layout_type = AdtScoreData<>;
 
     template<typename Batch>
     static auto batch_sizes(const Batch& batch, const knobs&) {
-      std::array<typename data_layout_type::size_type, data_layout_type::blocksNumber> sizes{};
       const int ligands = batch.num_ligands;
       const int atoms = batch.batch_max_atoms;
-      sizes[0] = ligands * atoms;
-      sizes[1] = ligands + 1;
-      sizes[2] = ligands * atoms * atoms;
-      return sizes;
+      return std::array<typename data_layout_type::size_type, data_layout_type::blocksNumber>{
+          ligands * atoms, ligands + 1, ligands * atoms * atoms};
     }
   };
 #endif
