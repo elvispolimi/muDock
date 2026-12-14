@@ -257,17 +257,12 @@ namespace mudock {
 
     template<typename Batch>
     static auto batch_sizes(const Batch& batch, const knobs&) {
-      std::array<typename data_layout_type::size_type, data_layout_type::blocksNumber> sizes{};
       const int ligands = batch.num_ligands;
       const int atoms = batch.batch_max_atoms;
       const int rotamers = atoms - 3;
       const int total_rotamers = ligands * rotamers;
-      sizes[0] = ligands * atoms * rotamers;
-      sizes[1] = ligands + 1;
-      sizes[2] = total_rotamers;
-      sizes[3] = total_rotamers;
-      sizes[4] = ligands + 1;
-      return sizes;
+      return std::array<typename data_layout_type::size_type, data_layout_type::blocksNumber>{
+          ligands * atoms * rotamers, ligands + 1, total_rotamers, total_rotamers, ligands + 1};
     }
   };
 #endif
