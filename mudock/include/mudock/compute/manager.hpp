@@ -74,10 +74,6 @@ namespace mudock {
                                 const std::function<void(std::size_t)>& on_batch_completed = {},
                                 std::atomic<std::size_t>* processed_atoms                  = nullptr,
                                 const bool trace_batches                                   = false) {
-    auto queue_data = std::make_shared<soa_buffer<typename pipeline_t::pipeline_data_layouts, queue_type>>(
-        knobs,
-        0,
-        device_type::CPU);
     auto protein_data =
         std::make_shared<soa_buffer<ProteinData<>, queue_type>>(knobs, 0, device_type::CPU);
     std::function<int(const int)> get_size = [&knobs](const int x) {
@@ -129,10 +125,6 @@ namespace mudock {
                    " per device, with ",
                    mem_per_device,
                    " bytes each.");
-      auto queue_data = std::make_shared<soa_buffer<typename pipeline_t::pipeline_data_layouts, queue_type>>(
-          knobs,
-          id,
-          device_type::GPU);
       auto protein_data =
           std::make_shared<soa_buffer<ProteinData<>, queue_type>>(knobs,
                                                                   id,
