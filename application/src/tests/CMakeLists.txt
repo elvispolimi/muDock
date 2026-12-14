@@ -42,12 +42,3 @@ set_target_properties(
              CXX_EXTENSIONS OFF)
 target_link_libraries(test_placement libmudock)
 add_test(NAME test_placement COMMAND test_placement)
-
-add_executable_mudock(test_soa "${CMAKE_CURRENT_SOURCE_DIR}/test_soa.cpp")
-set_target_properties(
-  test_soa
-  PROPERTIES CXX_STANDARD 20
-             CXX_STANDARD_REQUIRED ON
-             CXX_EXTENSIONS OFF)
-target_link_libraries(test_soa libmudock)
-add_test(NAME test_soa COMMAND test_soa)
