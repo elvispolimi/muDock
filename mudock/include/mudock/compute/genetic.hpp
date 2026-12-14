@@ -163,14 +163,6 @@ namespace mudock {
     void teardown_impl(batch<static_molecule>& batch) {
       assert(batch.num_ligands == batch_ligands && "Genetic algorithm received different batch for teardown");
 
-      // TODO check if the copy can be changed with a swap
-      // auto& population_b = (*this->data).template get<buffer_data_type::CHROMOSOMES>();
-      // population_b.copy_device2device(best_chromosomes);
-      // geom_trans();
-      // score_stage();
-      // geom_trans.teardown(batch);
-      // score_stage.teardown(batch);
-
       trace_event("copyback_begin");
       this->data->copy_device2host_best();
       (*this->data).get_queue()->synchronize();

@@ -1,6 +1,6 @@
 #pragma once
 
-#include <mudock/compute/buffer.hpp>
+#include <mudock/compute/object.hpp>
 #include <mudock/sycl_implementation/queue_sycl.hpp>
 #include <mudock/type_alias.hpp>
 
@@ -58,7 +58,7 @@ namespace mudock {
 
   private:
     std::shared_ptr<queue_sycl> q;
-    buffer_vector<XORWOWState, queue_sycl> state;
+    object<XORWOWState> state;
   };
 
 } // namespace mudock

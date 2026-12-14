@@ -2,7 +2,6 @@
 
 #include <cstring>
 #include <cmath>
-#include <mudock/compute/buffer.hpp>
 #include <mudock/compute/devices_memory.hpp>
 #include <mudock/compute/genetic.hpp>
 #include <mudock/cpp_implementation/centroid.hpp>

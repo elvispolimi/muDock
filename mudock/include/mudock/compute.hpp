@@ -2,7 +2,6 @@
 
 #include <mudock/compute/adt_score.hpp>
 #include <mudock/compute/algorithm.hpp>
-#include <mudock/compute/buffer.hpp>
 #include <mudock/compute/buffer_utils.hpp>
 #include <mudock/compute/devices_memory.hpp>
 #include <mudock/compute/docking.hpp>
