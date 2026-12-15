@@ -25,7 +25,7 @@
 
 namespace mudock {
 
-  template<typename queue_type, typename layout_set = void>
+  template<typename queue_type>
   batch_multiple get_adt_score_batch_multiple(const int, std::shared_ptr<queue_type>) {
     return {};
   }
