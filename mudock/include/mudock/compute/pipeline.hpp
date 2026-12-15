@@ -8,7 +8,8 @@
 #include <mudock/compute/genetic.hpp>
 #include <mudock/compute/geometric_transform.hpp>
 #include <mudock/compute/ligand_placement.hpp>
-#include <mudock/data_formats/pipeline_data.hpp>
+#include <mudock/data_formats/genetic_soa.hpp>
+#include <mudock/data_formats/protein_soa.hpp>
 #include <mudock/data_formats/soa_buffer.hpp>
 #include <mudock/molecule.hpp>
 #include <utility>
