@@ -98,15 +98,15 @@
 /*
  * Initialize the array of sizes for the View of an SoA by blocks
  */
-#define _DECLARE_CONST_VIEW_SIZES_IMPL(NAME, LAYOUT_NAME)                  \
-  if constexpr (requires { LayoutFor<LAYOUT_NAME>::blocksNumber; }) {      \
-    const auto sizes = BOOST_PP_CAT(NAME, View_).metadata().size();        \
-    for (size_type i = 0; i < LayoutFor<LAYOUT_NAME>::blocksNumber; ++i) { \
-      sizes_[idx++] = sizes[i];                                            \
-    }                                                                      \
-  } else {                                                                 \
-    sizes_[idx++] = BOOST_PP_CAT(NAME, View_).metadata().size();           \
-  }
+#define _DECLARE_CONST_VIEW_SIZES_IMPL(NAME, LAYOUT_NAME)                                         \
+  [&]<typename LayoutT>(const auto& view) {                                                       \
+    if constexpr (requires { LayoutT::blocksNumber; }) {                                          \
+      const auto sizes = view.metadata().size();                                                  \
+      for (size_type i = 0; i < LayoutT::blocksNumber; ++i) { sizes_[idx++] = sizes[i]; }         \
+    } else {                                                                                      \
+      sizes_[idx++] = view.metadata().size();                                                     \
+    }                                                                                             \
+  }.template operator()<LayoutFor<LAYOUT_NAME>>(BOOST_PP_CAT(NAME, View_));
 
 #define _DECLARE_CONST_VIEW_SIZES(R, DATA, SPEC) \
   _EXEC_IF_BLOCK(SPEC, _DECLARE_CONST_VIEW_SIZES_IMPL, (_BLOCK_GET_NAME(SPEC), _BLOCK_GET_LAYOUT(SPEC)))
