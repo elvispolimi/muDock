@@ -234,8 +234,8 @@ namespace mudock {
 
       const int scores_per_ligand = static_cast<int>(
           this->data->host_view().scores().metadata().size() / batch_ligands);
-      // TODO is it copying everything?? We need only scores
-      this->data->copy_device2host_scores();
+      this->data->copy_device2host_block(
+          [](auto& data) -> decltype(auto) { return data.scores(); });
       (*this->data).get_queue()->synchronize();
       auto score_view = this->data->host_view().scores();
       for (int ligand_index{0}; ligand_index < batch_ligands; ++ligand_index) {

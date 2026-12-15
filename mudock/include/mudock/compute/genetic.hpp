@@ -162,7 +162,8 @@ namespace mudock {
       assert(batch.num_ligands == batch_ligands && "Genetic algorithm received different batch for teardown");
 
       trace_event("copyback_begin");
-      this->data->copy_device2host_best();
+      this->data->copy_device2host_block(
+          [](auto& data) -> decltype(auto) { return data.best(); });
       (*this->data).get_queue()->synchronize();
       auto best_view = this->data->host_view().best();
       trace_event("compute_and_copyback_complete");
