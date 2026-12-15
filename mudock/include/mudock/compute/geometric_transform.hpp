@@ -247,9 +247,6 @@ namespace mudock {
 
 #if !defined(__CUDACC__) && !defined(__HIPCC__)
   struct geometric {
-    template<std::size_t ALIGNMENT, bool ALIGNMENT_ENFORCEMENT>
-    using data_layout = GeometryData<ALIGNMENT, ALIGNMENT_ENFORCEMENT>;
-
     template<typename queue_type, typename layout_set>
     using stage = geometric_stage<queue_type, layout_set>;
 
