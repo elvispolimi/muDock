@@ -25,12 +25,12 @@ namespace mudock {
       (typename GeometryLayout, typename ScoringLayout),
       (GeometryLayout, ScoringLayout),
       (GeometryLayout, ScoringLayout),
-      SOA_BLOCK(coordinates, Coordinates),
-      SOA_BLOCK(scoring_coordinates, Coordinates),
-      SOA_BLOCK(batch_info, BatchInfo),
-      SOA_BLOCK(genetic, Genetic),
-      SOA_BLOCK(scores, Scores),
-      SOA_BLOCK(best, Best),
+      SOA_BLOCK(coordinates, Coordinates<>),
+      SOA_BLOCK(scoring_coordinates, Coordinates<>),
+      SOA_BLOCK(batch_info, BatchInfo<>),
+      SOA_BLOCK(genetic, Genetic<>),
+      SOA_BLOCK(scores, Scores<>),
+      SOA_BLOCK(best, Best<>),
       SOA_BLOCK(geometry, GeometryLayout),
       SOA_BLOCK(scoring_data, ScoringLayout))
 
@@ -39,9 +39,9 @@ namespace mudock {
       (typename ScoringLayout),
       (ScoringLayout),
       (ScoringLayout),
-      SOA_BLOCK(scoring_coordinates, Coordinates),
-      SOA_BLOCK(batch_info, BatchInfo),
-      SOA_BLOCK(scores, Scores),
+      SOA_BLOCK(scoring_coordinates, Coordinates<>),
+      SOA_BLOCK(batch_info, BatchInfo<>),
+      SOA_BLOCK(scores, Scores<>),
       SOA_BLOCK(scoring_data, ScoringLayout))
 
 }
