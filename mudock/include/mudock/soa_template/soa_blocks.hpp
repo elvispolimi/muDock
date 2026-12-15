@@ -275,12 +275,12 @@
  * A macro defining a SoA by blocks layout (collection of SoA layouts)
  */
 // clang-format off
-#define _GENERATE_SOA_BLOCKS(CLASS, TEMPLATE_DECLARATION, TEMPLATE_ARGUMENTS, VIEW_TEMPLATE_ARGUMENTS,             \
+#define _GENERATE_SOA_BLOCKS(CLASS, TEMPLATE_DECLARATION, SELF_TYPE, VIEW_TYPE,                                  \
                              ALIGNMENT_VALUE, ALIGNMENT_ENFORCEMENT_VALUE, LAYOUT_PARAMETER_DECLARATION,           \
                              LAYOUT_TYPE, ...)                                                                     \
   BOOST_PP_REMOVE_PARENS(TEMPLATE_DECLARATION)                                                                        \
   struct CLASS {                                                                                                       \
-    using Self = CLASS<BOOST_PP_REMOVE_PARENS(TEMPLATE_ARGUMENTS)>;                                                   \
+    using Self = BOOST_PP_REMOVE_PARENS(SELF_TYPE);                                                                    \
     BOOST_PP_REMOVE_PARENS(LAYOUT_PARAMETER_DECLARATION)                                                             \
     using LayoutFor = BOOST_PP_REMOVE_PARENS(LAYOUT_TYPE);                                                           \
     using size_type = mudock::soa::size_type;                                                                             \
@@ -361,8 +361,7 @@
     template <std::size_t VIEW_ALIGNMENT, bool VIEW_ALIGNMENT_ENFORCEMENT,                                             \
               bool RESTRICT_QUALIFY, mudock::soa::RangeChecking::Mode RANGE_CHECKING>                                     \
     struct ConstViewTemplateFreeParams {                                                                               \
-      using BOOST_PP_CAT(CLASS, _parametrized) =                                                                       \
-          CLASS<BOOST_PP_REMOVE_PARENS(VIEW_TEMPLATE_ARGUMENTS)>;                                                      \
+      using BOOST_PP_CAT(CLASS, _parametrized) = BOOST_PP_REMOVE_PARENS(VIEW_TYPE);                                   \
                                                                                                                        \
       template <typename LayoutT>                                                                                      \
       using ConstViewFor = typename LayoutT::template ConstViewTemplate<RESTRICT_QUALIFY, RANGE_CHECKING>;             \
@@ -450,8 +449,7 @@
       struct ViewTemplateFreeParams                                                                                    \
       : public ConstViewTemplateFreeParams<VIEW_ALIGNMENT, VIEW_ALIGNMENT_ENFORCEMENT,                                 \
                                            RESTRICT_QUALIFY, RANGE_CHECKING> {                                         \
-      using BOOST_PP_CAT(CLASS, _parametrized) =                                                                       \
-          CLASS<BOOST_PP_REMOVE_PARENS(VIEW_TEMPLATE_ARGUMENTS)>;                                                      \
+      using BOOST_PP_CAT(CLASS, _parametrized) = BOOST_PP_REMOVE_PARENS(VIEW_TYPE);                                   \
       template <typename LayoutT>                                                                                      \
       using ViewFor = typename LayoutT::template ViewTemplate<RESTRICT_QUALIFY, RANGE_CHECKING>;                       \
       using base_type =                                                                                                \
@@ -611,8 +609,8 @@
       CLASS,                                                                                                            \
       (template <std::size_t ALIGNMENT = mudock::soa::CacheLineSize::defaultSize,                                      \
                  bool ALIGNMENT_ENFORCEMENT = mudock::soa::AlignmentEnforcement::relaxed>),                            \
-      (ALIGNMENT, ALIGNMENT_ENFORCEMENT),                                                                               \
-      (VIEW_ALIGNMENT, VIEW_ALIGNMENT_ENFORCEMENT),                                                                    \
+      (CLASS<ALIGNMENT, ALIGNMENT_ENFORCEMENT>),                                                                        \
+      (CLASS<VIEW_ALIGNMENT, VIEW_ALIGNMENT_ENFORCEMENT>),                                                             \
       ALIGNMENT,                                                                                                       \
       ALIGNMENT_ENFORCEMENT,                                                                                           \
       (template <template <std::size_t, bool> class LAYOUT>),                                                         \
@@ -621,14 +619,14 @@
       __VA_ARGS__)
 
 /* Use when CLASS has additional template parameters and its blocks are concrete layout types.
- * Alignment uses the standard defaults and is not exposed as a CLASS template parameter.
+ * The generated views use the same class template arguments; alignment uses the standard defaults.
  */
-#define GENERATE_SOA_BLOCKS_TEMPLATE(CLASS, TEMPLATE_PARAMETERS, TEMPLATE_ARGUMENTS, VIEW_TEMPLATE_ARGUMENTS, ...)  \
+#define GENERATE_SOA_BLOCKS_TEMPLATE(CLASS, TEMPLATE_PARAMETERS, ...)                                            \
   _GENERATE_SOA_BLOCKS(                                                                                            \
       CLASS,                                                                                                       \
       (template <BOOST_PP_REMOVE_PARENS(TEMPLATE_PARAMETERS)>),                                                    \
-      (BOOST_PP_REMOVE_PARENS(TEMPLATE_ARGUMENTS)),                                                                \
-      (BOOST_PP_REMOVE_PARENS(VIEW_TEMPLATE_ARGUMENTS)),                                                          \
+      (CLASS),                                                                                                     \
+      (Self),                                                                                                      \
       mudock::soa::CacheLineSize::defaultSize,                                                                     \
       mudock::soa::AlignmentEnforcement::relaxed,                                                                  \
       (template <typename LAYOUT>),                                                                                \
