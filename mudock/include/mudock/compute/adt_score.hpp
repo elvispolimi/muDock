@@ -10,7 +10,7 @@
 #include <mudock/compute/adt_score_kernel.hpp>
 #include <mudock/compute/batch_multiple.hpp>
 #include <mudock/data_formats/adt_score_soa.hpp>
-#include <mudock/data_formats/pipeline_data.hpp>
+#include <mudock/data_formats/protein_soa.hpp>
 #include <mudock/compute/ligand_placement.hpp>
 #if !defined(__CUDACC__) && !defined(__HIPCC__)
   #include <mudock/compute/buffer_utils.hpp>

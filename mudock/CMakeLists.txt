@@ -39,7 +39,6 @@ list(
   "${header_path}/${header_prefix}/data_formats/genetic_soa.hpp"
   "${header_path}/${header_prefix}/data_formats/geometric_soa.hpp"
   "${header_path}/${header_prefix}/data_formats/protein_soa.hpp"
-  "${header_path}/${header_prefix}/data_formats/pipeline_data.hpp"
   "${header_path}/${header_prefix}/data_formats/soa_buffer.hpp"
   "${header_path}/${header_prefix}/compute/manager.hpp"
   "${header_path}/${header_prefix}/compute/stage.hpp"
