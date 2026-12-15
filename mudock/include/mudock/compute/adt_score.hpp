@@ -274,9 +274,6 @@ namespace mudock {
 
 #if !defined(__CUDACC__) && !defined(__HIPCC__)
   struct adt_score {
-    template<std::size_t ALIGNMENT, bool ALIGNMENT_ENFORCEMENT>
-    using data_layout = AdtScoreData<ALIGNMENT, ALIGNMENT_ENFORCEMENT>;
-
     template<typename queue_type, typename layout_set>
     using stage = adt_score_stage<queue_type, layout_set>;
 

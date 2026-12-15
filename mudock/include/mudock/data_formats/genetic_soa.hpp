@@ -20,11 +20,9 @@ namespace mudock {
                       SOA_COLUMN(chromosome, chromosomes),
                       SOA_COLUMN(fp_type, scores))
 
-  // These layouts take geometry/scoring layout templates; alignment parameters are added by the macro.
   GENERATE_SOA_BLOCKS_TEMPLATE(
       GeneticData,
-      (template <std::size_t, bool> class GeometryLayout,
-       template <std::size_t, bool> class ScoringLayout),
+      (typename GeometryLayout, typename ScoringLayout),
       (GeometryLayout, ScoringLayout),
       (GeometryLayout, ScoringLayout),
       SOA_BLOCK(coordinates, Coordinates),
@@ -38,7 +36,7 @@ namespace mudock {
 
   GENERATE_SOA_BLOCKS_TEMPLATE(
       ScoringData,
-      (template <std::size_t, bool> class ScoringLayout),
+      (typename ScoringLayout),
       (ScoringLayout),
       (ScoringLayout),
       SOA_BLOCK(scoring_coordinates, Coordinates),

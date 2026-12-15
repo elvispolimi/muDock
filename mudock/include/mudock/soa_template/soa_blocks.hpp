@@ -275,17 +275,18 @@
  * A macro defining a SoA by blocks layout (collection of SoA layouts)
  */
 // clang-format off
-#define _GENERATE_SOA_BLOCKS(CLASS, TEMPLATE_DECLARATION, TEMPLATE_ARGUMENTS, VIEW_TEMPLATE_ARGUMENTS, ...)        \
+#define _GENERATE_SOA_BLOCKS(CLASS, TEMPLATE_DECLARATION, TEMPLATE_ARGUMENTS, VIEW_TEMPLATE_ARGUMENTS,             \
+                             ALIGNMENT_VALUE, ALIGNMENT_ENFORCEMENT_VALUE, LAYOUT_PARAMETER_DECLARATION,           \
+                             LAYOUT_TYPE, ...)                                                                     \
   BOOST_PP_REMOVE_PARENS(TEMPLATE_DECLARATION)                                                                        \
   struct CLASS {                                                                                                       \
     using Self = CLASS<BOOST_PP_REMOVE_PARENS(TEMPLATE_ARGUMENTS)>;                                                   \
-    template <template <std::size_t, bool> class LAYOUT>                                                    \
-    using LayoutFor = typename mudock::soa::LayoutParameters<ALIGNMENT>::template                                         \
-                                AlignmentEnforcement<ALIGNMENT_ENFORCEMENT>::template Layout<LAYOUT>;                  \
+    BOOST_PP_REMOVE_PARENS(LAYOUT_PARAMETER_DECLARATION)                                                             \
+    using LayoutFor = BOOST_PP_REMOVE_PARENS(LAYOUT_TYPE);                                                           \
     using size_type = mudock::soa::size_type;                                                                             \
     using byte_size_type = mudock::soa::byte_size_type;                                                                   \
-    constexpr static byte_size_type alignment = ALIGNMENT;                                                             \
-    constexpr static bool alignmentEnforcement = ALIGNMENT_ENFORCEMENT;                                                \
+    constexpr static byte_size_type alignment = ALIGNMENT_VALUE;                                                      \
+    constexpr static bool alignmentEnforcement = ALIGNMENT_ENFORCEMENT_VALUE;                                         \
                                                                                                                        \
     template <std::size_t VIEW_ALIGNMENT = mudock::soa::CacheLineSize::defaultSize,                            \
             bool VIEW_ALIGNMENT_ENFORCEMENT = mudock::soa::AlignmentEnforcement::relaxed,                                 \
@@ -437,7 +438,7 @@
     };                                                                                                                 \
                                                                                                                        \
     template <bool RESTRICT_QUALIFY, mudock::soa::RangeChecking::Mode RANGE_CHECKING>                                     \
-    using ConstViewTemplate = ConstViewTemplateFreeParams<ALIGNMENT, ALIGNMENT_ENFORCEMENT, RESTRICT_QUALIFY,          \
+    using ConstViewTemplate = ConstViewTemplateFreeParams<ALIGNMENT_VALUE, ALIGNMENT_ENFORCEMENT_VALUE, RESTRICT_QUALIFY, \
       RANGE_CHECKING>;                                                                                                 \
                                                                                                                        \
     using ConstView = ConstViewTemplate<mudock::soa::RestrictQualify::Default, mudock::soa::RangeChecking::Default>;         \
@@ -518,7 +519,8 @@
        /* Data members inherited from the ConstView */                                                                 \
     };                                                                                                                 \
     template <bool RESTRICT_QUALIFY, mudock::soa::RangeChecking::Mode RANGE_CHECKING>                                     \
-    using ViewTemplate = ViewTemplateFreeParams<ALIGNMENT, ALIGNMENT_ENFORCEMENT, RESTRICT_QUALIFY, RANGE_CHECKING>;   \
+    using ViewTemplate = ViewTemplateFreeParams<ALIGNMENT_VALUE, ALIGNMENT_ENFORCEMENT_VALUE, RESTRICT_QUALIFY,       \
+      RANGE_CHECKING>;                                                                                                 \
     using View = ViewTemplate<mudock::soa::RestrictQualify::Default, mudock::soa::RangeChecking::Default>;                   \
                                                                                                                        \
     struct Descriptor {                                                                                                \
@@ -611,19 +613,25 @@
                  bool ALIGNMENT_ENFORCEMENT = mudock::soa::AlignmentEnforcement::relaxed>),                            \
       (ALIGNMENT, ALIGNMENT_ENFORCEMENT),                                                                               \
       (VIEW_ALIGNMENT, VIEW_ALIGNMENT_ENFORCEMENT),                                                                    \
+      ALIGNMENT,                                                                                                       \
+      ALIGNMENT_ENFORCEMENT,                                                                                           \
+      (template <template <std::size_t, bool> class LAYOUT>),                                                         \
+      (typename mudock::soa::LayoutParameters<ALIGNMENT>::template AlignmentEnforcement<ALIGNMENT_ENFORCEMENT>::     \
+           template Layout<LAYOUT>),                                                                                  \
       __VA_ARGS__)
 
-/* Use when CLASS has additional template parameters, such as template-template layout parameters.
- * Pass their declarations, class arguments, and view arguments. The standard alignment parameters are appended
- * automatically, with the same defaults and behavior as GENERATE_SOA_BLOCKS.
+/* Use when CLASS has additional template parameters and its blocks are concrete layout types.
+ * Alignment uses the standard defaults and is not exposed as a CLASS template parameter.
  */
 #define GENERATE_SOA_BLOCKS_TEMPLATE(CLASS, TEMPLATE_PARAMETERS, TEMPLATE_ARGUMENTS, VIEW_TEMPLATE_ARGUMENTS, ...)  \
   _GENERATE_SOA_BLOCKS(                                                                                            \
       CLASS,                                                                                                       \
-      (template <BOOST_PP_REMOVE_PARENS(TEMPLATE_PARAMETERS),                                                      \
-                 std::size_t ALIGNMENT = mudock::soa::CacheLineSize::defaultSize,                                 \
-                 bool ALIGNMENT_ENFORCEMENT = mudock::soa::AlignmentEnforcement::relaxed>),                       \
-      (BOOST_PP_REMOVE_PARENS(TEMPLATE_ARGUMENTS), ALIGNMENT, ALIGNMENT_ENFORCEMENT),                              \
-      (BOOST_PP_REMOVE_PARENS(VIEW_TEMPLATE_ARGUMENTS), VIEW_ALIGNMENT, VIEW_ALIGNMENT_ENFORCEMENT),              \
+      (template <BOOST_PP_REMOVE_PARENS(TEMPLATE_PARAMETERS)>),                                                    \
+      (BOOST_PP_REMOVE_PARENS(TEMPLATE_ARGUMENTS)),                                                                \
+      (BOOST_PP_REMOVE_PARENS(VIEW_TEMPLATE_ARGUMENTS)),                                                          \
+      mudock::soa::CacheLineSize::defaultSize,                                                                     \
+      mudock::soa::AlignmentEnforcement::relaxed,                                                                  \
+      (template <typename LAYOUT>),                                                                                \
+      (LAYOUT),                                                                                                     \
       __VA_ARGS__)
 // clang-format on

@@ -25,8 +25,8 @@ namespace mudock {
   };
 
   template<typename scoring_t>
-  struct scoring_pipeline_data: ScoringData<scoring_t::template data_layout> {
-    using base_type = ScoringData<scoring_t::template data_layout>;
+  struct scoring_pipeline_data: ScoringData<typename scoring_t::data_layout_type> {
+    using base_type = ScoringData<typename scoring_t::data_layout_type>;
     using base_type::base_type;
     static constexpr bool standalone_scoring_pipeline = true;
 
@@ -105,9 +105,9 @@ namespace mudock {
 
   template<typename geometry_t, typename scoring_t>
   struct genetic_pipeline_data:
-      GeneticData<geometry_t::template data_layout, scoring_t::template data_layout> {
-    using base_type = GeneticData<geometry_t::template data_layout,
-                                  scoring_t::template data_layout>;
+      GeneticData<typename geometry_t::data_layout_type, typename scoring_t::data_layout_type> {
+    using base_type = GeneticData<typename geometry_t::data_layout_type,
+                                  typename scoring_t::data_layout_type>;
     using base_type::base_type;
     static constexpr bool standalone_scoring_pipeline = false;
 
