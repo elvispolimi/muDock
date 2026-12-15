@@ -118,11 +118,12 @@ namespace mudock {
       const auto expected_chromosomes =
           static_cast<std::size_t>(batch_ligands) * static_cast<std::size_t>(chromsomes_per_ligand);
       (void) expected_chromosomes;
-      assert(this->data->host_view().genetic().metadata().size() ==
+      auto host_view = this->data->host_view();
+      assert(host_view.genetic().metadata().size() ==
                  expected_chromosomes &&
              "Chromosomes buffer not allocated before geom transform construction");
 
-      auto geometry_host_view = this->data->host_view().geometry();
+      auto geometry_host_view = host_view.geometry();
       geometry_host_view.fragments_start().values()[0] = 0;
       geometry_host_view.fragments_indices_start().values()[0] = 0;
 
@@ -156,9 +157,7 @@ namespace mudock {
         geometry_host_view.fragments_indices_start().values()[ligand_index + 1] =
             static_cast<int>(geometry_host_view.fragments_indices_start().values()[ligand_index] + num_rotamers);
       }
-      load_num_rotamers<queue_t>(batch, this->data);
-      load_num_atoms<queue_t>(batch, this->data);
-      load_coords<queue_t>(batch, this->data);
+      load_coordinates(batch, host_view.coordinates());
 
     }
 
