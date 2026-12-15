@@ -3,12 +3,10 @@
 #include <array>
 #include <cstddef>
 #include <cstring>
-#include <type_traits>
 #include <mudock/batch.hpp>
 #include <mudock/chem/autodock_grid_types.hpp>
 #include <mudock/chem/autodock_ligand.hpp>
 #include <mudock/chem/autodock_protein.hpp>
-#include <mudock/compute/adt_score_inputs.hpp>
 #include <mudock/compute/adt_score_kernel.hpp>
 #include <mudock/compute/batch_multiple.hpp>
 #include <mudock/data_formats/adt_score_soa.hpp>
@@ -87,11 +85,11 @@ namespace mudock {
       if constexpr (layout_set::standalone_scoring_pipeline)
         this->data->bind_batch(batch);
 
-      load_num_rotamers(batch, this->data);
-      load_num_atoms(batch, this->data);
-      load_scoring_coordinates<queue_type>(batch, this->data, scores_per_ligand);
+      auto host_view = this->data->host_view();
+      load_batch_info(batch, host_view.batch_info());
+      load_coordinates(batch, host_view.scoring_coordinates(), scores_per_ligand);
 
-      auto adt_view = this->data->host_view().scoring_data();
+      auto adt_view = host_view.scoring_data();
       auto atom_view = adt_view.atom_data();
       auto num_nonbond_view = adt_view.num_nonbond_data();
       auto nonbond_view = adt_view.nonbond_data();
@@ -150,47 +148,24 @@ namespace mudock {
 
     [[nodiscard]] auto get_device_shared_queue() const { return protein_data->get_queue(); }
 
-    adt_score_inputs inputs() const {
-      auto device_view = this->data->device_view();
-      auto adt_view = device_view.scoring_data();
-      auto atom_view = adt_view.atom_data();
-      auto nonbond_view = adt_view.nonbond_data();
-      auto nonbond_offsets = adt_view.num_nonbond_data();
-      auto protein_device_view = protein_data->device_view();
-      auto protein_host_view = protein_data->host_view();
-      auto bounds = protein_device_view.protein_bounds();
-      auto dimensions = protein_host_view.protein_dimensions();
-      const bool device_maps = protein_data->get_queue()->obj_required();
-      const auto* maps = device_maps
-                             ? protein_device_view.protein_maps().maps().data()
-                             : protein_host_view.protein_maps().maps().data();
-      return {atom_view.vols().data(),
-              atom_view.solpars().data(),
-              atom_view.charges().data(),
-              atom_view.map_offsets().data(),
-              nonbond_offsets.num_nonbond().data(),
-              nonbond_view.a1().data(),
-              nonbond_view.a2().data(),
-              nonbond_view.cA().data(),
-              nonbond_view.cB().data(),
-              nonbond_view.xB().data(),
-              maps,
-              bounds.minimum().data(),
-              bounds.maximum().data(),
-              bounds.center().data(),
-              dimensions.size_x(),
-              dimensions.size_xy(),
-              dimensions.size_xyz()};
-    }
-
     void operator()() {
-      assert(
-          ((this->data->host_view().scores().metadata().size() % batch_ligands) == 0) &&
-          "Number of scores is not a multiple of ligands in the batch");
-      const auto scoring = inputs();
-      auto batch_view = this->data->device_view().batch_info();
-      auto coordinates = this->data->device_view().scoring_coordinates();
-      auto scores = this->data->device_view().scores();
+      assert(((this->data->host_view().scores().metadata().size() % batch_ligands) == 0) &&
+             "Number of scores is not a multiple of ligands in the batch");
+      auto device_view         = this->data->device_view();
+      auto batch_view          = device_view.batch_info();
+      auto coordinates         = device_view.scoring_coordinates();
+      auto scores              = device_view.scores();
+      auto adt_view            = device_view.scoring_data();
+      auto atom_view           = adt_view.atom_data();
+      auto nonbond_view        = adt_view.nonbond_data();
+      auto nonbond_offsets     = adt_view.num_nonbond_data();
+      auto protein_device_view = protein_data->device_view();
+      auto protein_host_view   = protein_data->host_view();
+      auto bounds              = protein_device_view.protein_bounds();
+      auto dimensions          = protein_host_view.protein_dimensions();
+      const auto *maps         = protein_data->get_queue()->obj_required()
+                                     ? protein_device_view.protein_maps().maps().data()
+                                     : protein_host_view.protein_maps().maps().data();
       const int scores_per_ligand =
           std::max(1, static_cast<int>(this->data->configuration.population_number));
       adt_score_kernel<queue_type> kernel(scores_per_ligand,
@@ -198,26 +173,26 @@ namespace mudock {
                                           batch_atoms,
                                           batch_view.num_atoms().data(),
                                           batch_view.num_rotamers().data(),
-                                          scoring.nonbond_offsets,
+                                          nonbond_offsets.num_nonbond().data(),
                                           coordinates.x().data(),
                                           coordinates.y().data(),
                                           coordinates.z().data(),
-                                          scoring.atom_volumes,
-                                          scoring.atom_solvation_parameters,
-                                          scoring.atom_charges,
-                                          scoring.atom_map_offsets,
-                                          scoring.nonbond_atom1,
-                                          scoring.nonbond_atom2,
-                                          scoring.nonbond_coeff_a,
-                                          scoring.nonbond_coeff_b,
-                                          scoring.nonbond_exponent_b,
-                                          scoring.protein_maps,
-                                          scoring.protein_minimum,
-                                          scoring.protein_maximum,
-                                          scoring.protein_center,
-                                          scoring.map_size_x,
-                                          scoring.map_size_xy,
-                                          scoring.map_size_xyz,
+                                          atom_view.vols().data(),
+                                          atom_view.solpars().data(),
+                                          atom_view.charges().data(),
+                                          atom_view.map_offsets().data(),
+                                          nonbond_view.a1().data(),
+                                          nonbond_view.a2().data(),
+                                          nonbond_view.cA().data(),
+                                          nonbond_view.cB().data(),
+                                          nonbond_view.xB().data(),
+                                          maps,
+                                          bounds.minimum().data(),
+                                          bounds.maximum().data(),
+                                          bounds.center().data(),
+                                          dimensions.size_x(),
+                                          dimensions.size_xy(),
+                                          dimensions.size_xyz(),
                                           scores.scores().data(),
                                           this->data->get_queue());
       kernel();
