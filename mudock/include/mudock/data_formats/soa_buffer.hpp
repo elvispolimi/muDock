@@ -297,9 +297,6 @@ namespace mudock {
     }
 
     bool is_valid() const { return valid_; }
-    void set_valid() { valid_ = true; }
-    void set_not_valid() { valid_ = false; }
-    void invalidate() { set_not_valid(); }
 
     [[nodiscard]] auto host_pointer() { return host_.data(); }
     [[nodiscard]] auto host_pointer() const { return host_.data(); }
