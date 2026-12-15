@@ -62,8 +62,6 @@ namespace mudock {
               : static_cast<size_t>(std::chrono::high_resolution_clock::now().time_since_epoch().count());
       random_seed = seed;
 
-      load_num_rotamers<queue_t>(batch, this->data);
-
       geom_trans.prepare(batch);
       score_stage.prepare(batch);
 
