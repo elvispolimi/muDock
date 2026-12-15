@@ -18,14 +18,9 @@ namespace mudock {
     stage(std::shared_ptr<soa_buffer<layout_set, queue_type>> _data): data(_data) {};
     virtual void prepare(batch<static_molecule>&) = 0;
     virtual void operator()()                     = 0;
-    void teardown(batch<static_molecule>& b) {
-      teardown_impl(b);
-      invalid_data();
-    };
+    void teardown(batch<static_molecule>& b) { teardown_impl(b); };
 
     virtual ~stage() = default;
-
-    void invalid_data() { data->invalidate(); }
 
     [[nodiscard]] auto get_queue() const { return data->get_queue(); }
 
