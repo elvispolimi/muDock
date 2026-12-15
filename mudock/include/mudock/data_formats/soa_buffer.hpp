@@ -22,29 +22,57 @@ namespace mudock {
     using view_type = typename SoA::View;
     using size_result_type = decltype(std::declval<SoA&>().metadata().size());
 
-    soa_host_buffer() = default;
-    soa_host_buffer(const soa_host_buffer&) = delete;
+    explicit soa_host_buffer(std::shared_ptr<queue> queue): queue_(std::move(queue)) {
+      if (!queue_)
+        throw std::invalid_argument("A SOA host buffer requires a queue");
+    }
+    soa_host_buffer(const soa_host_buffer&)            = delete;
     soa_host_buffer& operator=(const soa_host_buffer&) = delete;
-    soa_host_buffer(soa_host_buffer&&) = default;
-    soa_host_buffer& operator=(soa_host_buffer&&) = default;
+    soa_host_buffer(soa_host_buffer&& other) noexcept
+        : queue_(std::move(other.queue_)),
+          storage_(std::exchange(other.storage_, nullptr)),
+          capacity_(std::exchange(other.capacity_, 0)),
+          soa_(std::move(other.soa_)),
+          view_(std::move(other.view_)) {}
+    soa_host_buffer& operator=(soa_host_buffer&& other) noexcept(false) {
+      if (this != &other) {
+        release();
+        queue_    = std::move(other.queue_);
+        storage_  = std::exchange(other.storage_, nullptr);
+        capacity_ = std::exchange(other.capacity_, 0);
+        soa_      = std::move(other.soa_);
+        view_     = std::move(other.view_);
+      }
+      return *this;
+    }
+    ~soa_host_buffer() noexcept(false) { release(); }
 
     void bind(const size_array& sizes) {
       const auto bytes = SoA::computeDataSize(sizes);
       if (bytes > capacity_)
         throw std::length_error("SOA layout exceeds its reserved host capacity");
-      soa_ = SoA(storage_.get(), sizes);
+      soa_ = SoA(storage_, sizes);
       view_ = view_type{soa_};
     }
 
     void reserve(const std::size_t bytes) {
       if (bytes <= capacity_)
         return;
-      storage_ = std::make_unique_for_overwrite<std::byte[]>(bytes);
+
+      void* new_storage = nullptr;
+      queue_->host_alloc(&new_storage, bytes);
+      try {
+        release();
+      } catch (...) {
+        queue_->host_free(&new_storage, bytes);
+        throw;
+      }
+      storage_  = static_cast<std::byte*>(new_storage);
       capacity_ = bytes;
     }
 
-    [[nodiscard]] std::byte* data() { return storage_.get(); }
-    [[nodiscard]] const std::byte* data() const { return storage_.get(); }
+    [[nodiscard]] std::byte* data() { return storage_; }
+    [[nodiscard]] const std::byte* data() const { return storage_; }
     [[nodiscard]] size_result_type size() const { return soa_.metadata().size(); }
     [[nodiscard]] SoA& soa() { return soa_; }
     [[nodiscard]] const SoA& soa() const { return soa_; }
@@ -52,7 +80,17 @@ namespace mudock {
     [[nodiscard]] const view_type& view() const { return view_; }
 
   private:
-    std::unique_ptr<std::byte[]> storage_;
+    void release() {
+      if (storage_) {
+        // Pinned host memory must outlive any queued asynchronous transfer using it.
+        queue_->synchronize();
+        queue_->host_free(reinterpret_cast<void**>(&storage_), capacity_);
+        capacity_ = 0;
+      }
+    }
+
+    std::shared_ptr<queue> queue_;
+    std::byte* storage_ = nullptr;
     std::size_t capacity_ = 0;
     SoA soa_;
     view_type view_;
@@ -177,7 +215,7 @@ namespace mudock {
     using view_type = typename SoA::View;
 
     explicit soa_buffer(std::shared_ptr<queue_type> queue, const knobs& conf = {})
-        : configuration(conf), queue_(std::move(queue)), device_(queue_) {
+        : configuration(conf), queue_(std::move(queue)), host_(queue_), device_(queue_) {
       if (!queue_)
         throw std::invalid_argument("A SOA buffer requires a queue");
     }
@@ -188,12 +226,13 @@ namespace mudock {
                const std::size_t capacity_bytes = 0)
         : configuration(conf),
           queue_(std::make_shared<queue_type>(id, dev_type)),
+          host_(queue_),
           device_(queue_) {
       if (capacity_bytes > 0)
         reserve(capacity_bytes);
     }
 
-    soa_buffer(const soa_buffer&) = delete;
+    soa_buffer(const soa_buffer&)            = delete;
     soa_buffer& operator=(const soa_buffer&) = delete;
     soa_buffer(soa_buffer&&) = default;
     soa_buffer& operator=(soa_buffer&&) = default;

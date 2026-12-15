@@ -2,8 +2,10 @@
 
 #include <cstddef>
 #include <atomic>
+#include <cstdlib>
 #include <memory>
 #include <mudock/devices.hpp>
+#include <new>
 
 namespace mudock {
 
@@ -28,6 +30,16 @@ namespace mudock {
     // Allocation requires a null pointer; size is used by backends tracking allocation totals.
     virtual void alloc(void**, const size_t)                          = 0;
     virtual void free(void**, const size_t bytes = 0)                  = 0;
+    // Default pageable host allocation; GPU queues override this with pinned host memory.
+    virtual void host_alloc(void** ptr, const size_t bytes) {
+      *ptr = std::malloc(bytes);
+      if (!*ptr)
+        throw std::bad_alloc{};
+    }
+    virtual void host_free(void** ptr, const size_t = 0) {
+      std::free(*ptr);
+      *ptr = nullptr;
+    }
     virtual void set_to_value(void*, const size_t, const char)        = 0;
     virtual void copy_host2device(const void*, void*, const size_t)   = 0;
     virtual void copy_device2host(const void*, void*, const size_t)   = 0;

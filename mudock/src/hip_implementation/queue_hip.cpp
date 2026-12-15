@@ -114,6 +114,15 @@ namespace mudock {
       *ptr = nullptr;
     }
   };
+  void queue_hip::host_alloc(void** ptr, const size_t bytes) {
+    MUDOCK_CHECK(hipHostMalloc(ptr, bytes, hipHostMallocDefault));
+  };
+  void queue_hip::host_free(void** ptr, const size_t) {
+    if (*ptr != nullptr) {
+      MUDOCK_CHECK(hipHostFree(*ptr));
+      *ptr = nullptr;
+    }
+  };
   void queue_hip::set_to_value(void* ptr, const size_t num_bytes, const char value) {
     MUDOCK_CHECK(hipMemsetAsync(ptr, value, num_bytes, impl_->stream));
   };
