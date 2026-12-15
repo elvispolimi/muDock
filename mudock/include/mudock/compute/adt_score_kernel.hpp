@@ -5,13 +5,6 @@
 #include <mudock/type_alias.hpp>
 
 namespace mudock {
-  struct queue_cpp;
-  struct queue_cuda;
-  struct queue_hip;
-  struct queue_sycl;
-  struct queue_gh;
-  struct queue_xsimd;
-
   // May become an issue to keep separate the TU and the CUDA/etc dependencies
   template<typename queue_type>
   struct adt_score_kernel {
@@ -109,12 +102,5 @@ namespace mudock {
     fp_type *__restrict__ scores_b;
     std::shared_ptr<queue_type> q;
   };
-
-  template<> void adt_score_kernel<queue_cpp>::operator()();
-  template<> void adt_score_kernel<queue_cuda>::operator()();
-  template<> void adt_score_kernel<queue_hip>::operator()();
-  template<> void adt_score_kernel<queue_sycl>::operator()();
-  template<> void adt_score_kernel<queue_gh>::operator()();
-  template<> void adt_score_kernel<queue_xsimd>::operator()();
 
 } // namespace mudock
