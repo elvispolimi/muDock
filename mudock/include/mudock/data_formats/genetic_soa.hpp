@@ -23,8 +23,6 @@ namespace mudock {
   GENERATE_SOA_BLOCKS_TEMPLATE(
       GeneticData,
       (typename GeometryLayout, typename ScoringLayout),
-      (GeometryLayout, ScoringLayout),
-      (GeometryLayout, ScoringLayout),
       SOA_BLOCK(coordinates, Coordinates<>),
       SOA_BLOCK(scoring_coordinates, Coordinates<>),
       SOA_BLOCK(batch_info, BatchInfo<>),
@@ -37,8 +35,6 @@ namespace mudock {
   GENERATE_SOA_BLOCKS_TEMPLATE(
       ScoringData,
       (typename ScoringLayout),
-      (ScoringLayout),
-      (ScoringLayout),
       SOA_BLOCK(scoring_coordinates, Coordinates<>),
       SOA_BLOCK(batch_info, BatchInfo<>),
       SOA_BLOCK(scores, Scores<>),
