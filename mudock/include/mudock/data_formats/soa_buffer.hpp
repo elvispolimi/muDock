@@ -279,14 +279,6 @@ namespace mudock {
       valid_ = false;
     }
 
-    void copy_device2host_scores() {
-      copy_device2host_block([](auto& data) -> decltype(auto) { return data.scores(); });
-    }
-
-    void copy_device2host_best() {
-      copy_device2host_block([](auto& data) -> decltype(auto) { return data.best(); });
-    }
-
     template<typename BlockGetter>
     void copy_device2host_block(BlockGetter getter) {
       auto host_block = getter(host_.soa());
