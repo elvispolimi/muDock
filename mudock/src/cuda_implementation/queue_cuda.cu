@@ -110,6 +110,15 @@ namespace mudock {
       *ptr = nullptr;
     }
   };
+  void queue_cuda::host_alloc(void** ptr, const size_t bytes) {
+    MUDOCK_CHECK(cudaHostAlloc(ptr, bytes, cudaHostAllocDefault));
+  };
+  void queue_cuda::host_free(void** ptr, const size_t) {
+    if (*ptr != nullptr) {
+      MUDOCK_CHECK(cudaFreeHost(*ptr));
+      *ptr = nullptr;
+    }
+  };
   void queue_cuda::set_to_value(void* ptr, const size_t num_bytes, const char value) {
     MUDOCK_CHECK(cudaMemsetAsync(ptr, value, num_bytes, impl_->stream));
   };

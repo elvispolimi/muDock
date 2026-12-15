@@ -1,4 +1,5 @@
 #include <algorithm>
+#include <new>
 #include <mudock/compute/reorder_buffer.hpp>
 #include <mudock/log.hpp>
 #include <mudock/sycl_implementation/queue_sycl.hpp>
@@ -32,6 +33,19 @@ namespace mudock {
       sycl::free(*ptr, impl_->get_queue());
       assert(impl_->allocated_bytes >= bytes);
       impl_->allocated_bytes -= bytes;
+      *ptr = nullptr;
+    }
+  }
+
+  void queue_sycl::host_alloc(void** ptr, size_t bytes) {
+    *ptr = sycl::malloc_host(bytes, impl_->get_queue());
+    if (!*ptr)
+      throw std::bad_alloc{};
+  }
+
+  void queue_sycl::host_free(void** ptr, const size_t) {
+    if (*ptr != nullptr) {
+      sycl::free(*ptr, impl_->get_queue());
       *ptr = nullptr;
     }
   }

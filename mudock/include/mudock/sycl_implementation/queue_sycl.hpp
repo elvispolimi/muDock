@@ -25,6 +25,8 @@ namespace mudock {
 
     void alloc(void**, const size_t) override;
     void free(void**, const size_t bytes = 0) override;
+    void host_alloc(void**, const size_t) override;
+    void host_free(void**, const size_t bytes = 0) override;
     void set_to_value(void*, const size_t, const char) override;
     void copy_host2device(const void*, void*, const size_t) override;
     void copy_device2host(const void*, void*, const size_t) override;
