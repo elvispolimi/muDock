@@ -223,10 +223,11 @@ namespace mudock {
     // TODO chek assumption on num_threads
     cuda_random_memory.get_data()->alloc(batch_ligands * BLOCK_SIZE, seed);
 
+    auto* random_states = cuda_random_memory.get_data()->dev_pointer();
     void* args[] = {(void*) &population_number,
                     (void*) &num_rotamers_b,
                     (void*) &population,
-                    (void*) cuda_random_memory.get_data()->dev_pointer_ref(),
+                    (void*) &random_states,
                     (void*) &scores_b,
                     (void*) &max_translation_half_width};
     //TODO check grid/dimensions
@@ -238,13 +239,14 @@ namespace mudock {
   }
   template<>
   void genetic_kernel<queue_cuda>::operator()() {
+    auto* random_states = cuda_random_memory.get_data()->dev_pointer();
     void* args[] = {(void*) &tournament_length,
                     (void*) &mutation_prob,
                     (void*) &population_number,
                     (void*) &num_rotamers_b,
                     (void*) &population,
                     (void*) &next_population,
-                    (void*) cuda_random_memory.get_data()->dev_pointer_ref(),
+                    (void*) &random_states,
                     (void*) &scores_b,
                     (void*) &max_translation_half_width};
     //TODO check grid/dimensions

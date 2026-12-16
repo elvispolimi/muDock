@@ -23,6 +23,7 @@ namespace mudock {
     std::size_t allocated_bytes{0};
     std::size_t peak_allocated_bytes{0};
 
+
   private:
     sycl::queue q;
     sycl::device d;

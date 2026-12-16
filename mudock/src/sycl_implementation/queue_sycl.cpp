@@ -68,6 +68,10 @@ namespace mudock {
 
   void queue_sycl::synchronize() { impl_->get_queue().wait_and_throw(); }
 
+  std::size_t queue_sycl::allocated_bytes() const { return impl_->allocated_bytes; }
+
+  std::size_t queue_sycl::peak_allocated_bytes() const { return impl_->peak_allocated_bytes; }
+
   void queue_sycl::operator()() {
     // Setup default queue/device if you want a global singleton.
   }

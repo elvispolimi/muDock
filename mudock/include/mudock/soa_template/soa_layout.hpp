@@ -1362,18 +1362,18 @@ _SWITCH_ON_TYPE(VALUE_TYPE,                                                     
                 _APPEND_COMMA(_ITERATE_ON_ALL(_DECLARE_VIEW_ELEMENT_VALUE_ARG, ~, __VA_ARGS__)))                       \
                 _APPEND_LIST_INIT(_ITERATE_ON_ALL(_DECLARE_VIEW_ELEM_MEMBER_INIT, _soa_impl_index, __VA_ARGS__)) {}    \
         SOA_HOST_DEVICE SOA_INLINE                                                                                     \
-        element& operator=(const element& _soa_impl_other) {                                                           \
+        element& operator=(const element& _soa_impl_other [[maybe_unused]]) {                                          \
           _ITERATE_ON_ALL(_DECLARE_VIEW_ELEMENT_VALUE_COPY, ~, __VA_ARGS__)                                            \
           return *this;                                                                                                \
         }                                                                                                              \
         SOA_HOST_DEVICE SOA_INLINE                                                                                     \
-        element& operator=(const const_element& _soa_impl_other) {                                                     \
+        element& operator=(const const_element& _soa_impl_other [[maybe_unused]]) {                                    \
           _ITERATE_ON_ALL(_DECLARE_VIEW_ELEMENT_VALUE_COPY, ~, __VA_ARGS__)                                            \
           return *this;                                                                                                \
         }                                                                                                              \
         /* Extra operator=() for mutable element to emulate the aggregate initialisation syntax */                     \
         SOA_HOST_DEVICE SOA_INLINE constexpr element & operator=(const typename                                        \
-            BOOST_PP_CAT(CLASS, _parametrized)::Metadata::value_element _soa_impl_value) {                             \
+            BOOST_PP_CAT(CLASS, _parametrized)::Metadata::value_element _soa_impl_value [[maybe_unused]]) {            \
           _ITERATE_ON_ALL(_TRIVIAL_VIEW_ASSIGN_VALUE_ELEMENT, ~, __VA_ARGS__)                                          \
           return *this;                                                                                                \
         }                                                                                                              \
