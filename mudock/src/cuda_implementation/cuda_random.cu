@@ -33,7 +33,7 @@ namespace mudock {
     const soa_device_buffer<state_layout, queue_cuda>::size_array sizes{
         static_cast<state_layout::size_type>(num_elements)};
     state.reserve(state_layout::computeDataSize(sizes));
-    state.bind_or_alias(nullptr, sizes);
+    state.bind(sizes);
     if (init) {
       constexpr std::uint64_t sequence_stride = std::uint64_t{1} << 32;
       const auto stream_id = get_random_stream_id();

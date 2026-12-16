@@ -1,7 +1,6 @@
 #pragma once
 
 #include <memory>
-#include <mudock/compute/batch_multiple.hpp>
 #include <mudock/compute/queue.hpp>
 #include <mudock/grid/mdindex.hpp>
 
@@ -23,9 +22,6 @@ namespace mudock {
 
     template<class F, class... Args>
     inline void invoke_kernel(const int gridDim, const int blockDim, Args&&... args);
-
-    template<class kernel_name>
-    batch_multiple get_batch_multiple();
 
     void alloc(void**, const size_t) override;
     void free(void**, const size_t bytes = 0) override;

@@ -296,17 +296,4 @@ namespace mudock {
 
   }; // namespace mudock
 
-  template<>
-  batch_multiple get_adt_score_batch_multiple<queue_sycl>(const int atoms, std::shared_ptr<queue_sycl> q_b) {
-    batch_multiple bucket_multiple{};
-    constexpr_for<0, reorder_buffer<static_molecule>::get_num_atom_clusters(), 1>([&](const auto atom_index) {
-      const auto n_atoms = reorder_buffer<static_molecule>::atoms_clusters[atom_index];
-      if (atoms == n_atoms)
-        bucket_multiple = get_kernel_batch_multiple_sycl<calc_energy<n_atoms>>(q_b, "adt_score::calc_energy");
-    });
-    if (bucket_multiple.total_multiple() <= 0)
-      throw std::runtime_error(
-          "Compilation error: there is a bucket of atoms number which it is not handled.");
-    return normalize_batch_multiple(bucket_multiple);
-  }
 } // namespace mudock
