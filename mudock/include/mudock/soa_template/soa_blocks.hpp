@@ -7,6 +7,15 @@
 #include "soa_common.hpp"
 #include "soa_layout.hpp"
 
+#define _DECLARE_SOA_BLOCKS_STREAM_INFO_IMPL(NAME, LAYOUT_NAME)                               \
+  _soa_impl_os << BOOST_PP_CAT(NAME, _);                                                      \
+  _soa_impl_offset += LayoutFor<LAYOUT_NAME>::computeDataSize(                                \
+      mudock::soa::detail::extractSegment<LayoutFor<LAYOUT_NAME>, blocksNumber>(sizes_, index)); \
+  index += mudock::soa::detail::nBlocks<LayoutFor<LAYOUT_NAME>>();
+
+#define _DECLARE_SOA_BLOCKS_STREAM_INFO(R, DATA, SPEC) \
+  _EXEC_IF_BLOCK(SPEC, _DECLARE_SOA_BLOCKS_STREAM_INFO_IMPL, (_BLOCK_GET_NAME(SPEC), _BLOCK_GET_LAYOUT(SPEC)))
+
 /*
  * Declare accessors for the View of each block
  */
@@ -25,9 +34,7 @@
 #define _DECLARE_VIEW_CONSTRUCTOR_BLOCKS_IMPL(NAME, LAYOUT_NAME) (ViewFor<LayoutFor<LAYOUT_NAME>> NAME)
 
 #define _DECLARE_VIEW_CONSTRUCTOR_BLOCKS(R, DATA, SPEC) \
-  _EXEC_IF_BLOCK(SPEC,                                  \
-                 _DECLARE_VIEW_CONSTRUCTOR_BLOCKS_IMPL, \
-                 (_BLOCK_GET_NAME(SPEC), _BLOCK_GET_LAYOUT(SPEC)))
+  _EXEC_IF_BLOCK(SPEC, _DECLARE_VIEW_CONSTRUCTOR_BLOCKS_IMPL, (_BLOCK_GET_NAME(SPEC), _BLOCK_GET_LAYOUT(SPEC)))
 
 /*
  * Build the View of each block
@@ -60,9 +67,7 @@
   }
 
 #define _DECLARE_ACCESSORS_CONST_VIEW_BLOCKS(R, DATA, SPEC) \
-  _EXEC_IF_BLOCK(SPEC,                                      \
-                 _DECLARE_ACCESSORS_CONST_VIEW_BLOCKS_IMPL, \
-                 (_BLOCK_GET_NAME(SPEC), _BLOCK_GET_LAYOUT(SPEC)))
+  _EXEC_IF_BLOCK(SPEC, _DECLARE_ACCESSORS_CONST_VIEW_BLOCKS_IMPL, (_BLOCK_GET_NAME(SPEC), _BLOCK_GET_LAYOUT(SPEC)))
 
 /*
  * Build the ConstView of each block from the corresponding Layout
@@ -77,13 +82,10 @@
  * Declare parameters for contructing the ConstView of an SoA by blocks
  * using different const views for each block
  */
-#define _DECLARE_CONST_VIEW_CONSTRUCTOR_BLOCKS_IMPL(NAME, LAYOUT_NAME) \
-  (ConstViewFor<LayoutFor<LAYOUT_NAME>> NAME)
+#define _DECLARE_CONST_VIEW_CONSTRUCTOR_BLOCKS_IMPL(NAME, LAYOUT_NAME) (ConstViewFor<LayoutFor<LAYOUT_NAME>> NAME)
 
 #define _DECLARE_CONST_VIEW_CONSTRUCTOR_BLOCKS(R, DATA, SPEC) \
-  _EXEC_IF_BLOCK(SPEC,                                        \
-                 _DECLARE_CONST_VIEW_CONSTRUCTOR_BLOCKS_IMPL, \
-                 (_BLOCK_GET_NAME(SPEC), _BLOCK_GET_LAYOUT(SPEC)))
+  _EXEC_IF_BLOCK(SPEC, _DECLARE_CONST_VIEW_CONSTRUCTOR_BLOCKS_IMPL, (_BLOCK_GET_NAME(SPEC), _BLOCK_GET_LAYOUT(SPEC)))
 
 /*
  * Build the ConstView of each block
@@ -96,14 +98,14 @@
 /*
  * Initialize the array of sizes for the View of an SoA by blocks
  */
-#define _DECLARE_CONST_VIEW_SIZES_IMPL(NAME, LAYOUT_NAME)                                 \
-  [&]<typename LayoutT>(const auto& view) {                                               \
-    if constexpr (requires { LayoutT::blocksNumber; }) {                                  \
-      const auto sizes = view.metadata().size();                                          \
-      for (size_type i = 0; i < LayoutT::blocksNumber; ++i) { sizes_[idx++] = sizes[i]; } \
-    } else {                                                                              \
-      sizes_[idx++] = view.metadata().size();                                             \
-    }                                                                                     \
+#define _DECLARE_CONST_VIEW_SIZES_IMPL(NAME, LAYOUT_NAME)                                         \
+  [&]<typename LayoutT>(const auto& view) {                                                       \
+    if constexpr (requires { LayoutT::blocksNumber; }) {                                          \
+      const auto sizes = view.metadata().size();                                                  \
+      for (size_type i = 0; i < LayoutT::blocksNumber; ++i) { sizes_[idx++] = sizes[i]; }         \
+    } else {                                                                                      \
+      sizes_[idx++] = view.metadata().size();                                                     \
+    }                                                                                             \
   }.template operator()<LayoutFor<LAYOUT_NAME>>(BOOST_PP_CAT(NAME, View_));
 
 #define _DECLARE_CONST_VIEW_SIZES(R, DATA, SPEC) \
@@ -116,16 +118,13 @@
   ConstViewFor<LayoutFor<LAYOUT_NAME>> BOOST_PP_CAT(NAME, View_);
 
 #define _DECLARE_MEMBERS_CONST_VIEW_BLOCKS(R, DATA, SPEC) \
-  _EXEC_IF_BLOCK(SPEC,                                    \
-                 _DECLARE_MEMBERS_CONST_VIEW_BLOCKS_IMPL, \
-                 (_BLOCK_GET_NAME(SPEC), _BLOCK_GET_LAYOUT(SPEC)))
+  _EXEC_IF_BLOCK(SPEC, _DECLARE_MEMBERS_CONST_VIEW_BLOCKS_IMPL, (_BLOCK_GET_NAME(SPEC), _BLOCK_GET_LAYOUT(SPEC)))
 
 /**
  * Declare the const_cast version of the blocks
  * This is used to convert a ConstView into a View
  */
-#define _DECLARE_CONST_CAST_VIEWS_IMPL(NAME, LAYOUT_NAME) \
-  (LayoutFor<LAYOUT_NAME>::const_cast_View(view.NAME()))
+#define _DECLARE_CONST_CAST_VIEWS_IMPL(NAME, LAYOUT_NAME) (LayoutFor<LAYOUT_NAME>::const_cast_View(view.NAME()))
 
 #define _DECLARE_CONST_CAST_VIEWS(R, DATA, SPEC) \
   _EXEC_IF_BLOCK(SPEC, _DECLARE_CONST_CAST_VIEWS_IMPL, (_BLOCK_GET_NAME(SPEC), _BLOCK_GET_LAYOUT(SPEC)))
@@ -142,8 +141,8 @@
 /*
  * Computation of the size for each block
  */
-#define _ACCUMULATE_SOA_BLOCKS_SIZE_IMPL(LAYOUT_NAME)                                           \
-  _soa_impl_ret += LayoutFor<LAYOUT_NAME>::computeDataSize(                                     \
+#define _ACCUMULATE_SOA_BLOCKS_SIZE_IMPL(LAYOUT_NAME)                                        \
+  _soa_impl_ret += LayoutFor<LAYOUT_NAME>::computeDataSize(                                  \
       mudock::soa::detail::extractSegment<LayoutFor<LAYOUT_NAME>, blocksNumber>(sizes, index)); \
   index += mudock::soa::detail::nBlocks<LayoutFor<LAYOUT_NAME>>();
 
@@ -153,8 +152,7 @@
 /*
  * Assignment of spans to each block
  */
-#define _ASSIGN_SPANS_TO_BLOCKS_IMPL(NAME, LAYOUT_NAME) \
-  (typename LayoutFor<LAYOUT_NAME>::Descriptor(view.NAME()))
+#define _ASSIGN_SPANS_TO_BLOCKS_IMPL(NAME, LAYOUT_NAME) (typename LayoutFor<LAYOUT_NAME>::Descriptor(view.NAME()))
 
 #define _ASSIGN_SPANS_TO_BLOCKS(R, DATA, SPEC) \
   _EXEC_IF_BLOCK(SPEC, _ASSIGN_SPANS_TO_BLOCKS_IMPL, (_BLOCK_GET_NAME(SPEC), _BLOCK_GET_LAYOUT(SPEC)))
@@ -187,18 +185,15 @@
 /*
  * Computation of the block location in the memory layout (at SoA by blocks construction time)
  */
-#define _DECLARE_MEMBER_CONSTRUCTION_BLOCKS_IMPL(NAME, LAYOUT_NAME)                              \
-  BOOST_PP_CAT(NAME, _) = LayoutFor<LAYOUT_NAME>(                                                \
-      mem + offset,                                                                              \
-      mudock::soa::detail::extractSegment<LayoutFor<LAYOUT_NAME>, blocksNumber>(sizes_, index)); \
-  offset += LayoutFor<LAYOUT_NAME>::computeDataSize(                                             \
-      mudock::soa::detail::extractSegment<LayoutFor<LAYOUT_NAME>, blocksNumber>(sizes_, index)); \
+#define _DECLARE_MEMBER_CONSTRUCTION_BLOCKS_IMPL(NAME, LAYOUT_NAME)                                         \
+  BOOST_PP_CAT(NAME, _) = LayoutFor<LAYOUT_NAME>(                                                           \
+      mem + offset, mudock::soa::detail::extractSegment<LayoutFor<LAYOUT_NAME>, blocksNumber>(sizes_, index)); \
+  offset += LayoutFor<LAYOUT_NAME>::computeDataSize(                                                        \
+      mudock::soa::detail::extractSegment<LayoutFor<LAYOUT_NAME>, blocksNumber>(sizes_, index));               \
   index += mudock::soa::detail::nBlocks<LayoutFor<LAYOUT_NAME>>();
 
 #define _DECLARE_MEMBER_CONSTRUCTION_BLOCKS(R, DATA, SPEC) \
-  _EXEC_IF_BLOCK(SPEC,                                     \
-                 _DECLARE_MEMBER_CONSTRUCTION_BLOCKS_IMPL, \
-                 (_BLOCK_GET_NAME(SPEC), _BLOCK_GET_LAYOUT(SPEC)))
+  _EXEC_IF_BLOCK(SPEC, _DECLARE_MEMBER_CONSTRUCTION_BLOCKS_IMPL, (_BLOCK_GET_NAME(SPEC), _BLOCK_GET_LAYOUT(SPEC)))
 
 /*
  * Call default constructor for each block
@@ -211,11 +206,9 @@
 /*
  * Computate number of blocks
  */
-#define _COUNT_SOA_BLOCKS_IMPL(LAYOUT_NAME) \
-  soa_blocks_count += mudock::soa::detail::nBlocks<LayoutFor<LAYOUT_NAME>>();
+#define _COUNT_SOA_BLOCKS_IMPL(LAYOUT_NAME) soa_blocks_count += mudock::soa::detail::nBlocks<LayoutFor<LAYOUT_NAME>>();
 
-#define _COUNT_SOA_BLOCKS(R, DATA, SPEC) \
-  _EXEC_IF_BLOCK(SPEC, _COUNT_SOA_BLOCKS_IMPL, (_BLOCK_GET_LAYOUT(SPEC)))
+#define _COUNT_SOA_BLOCKS(R, DATA, SPEC) _EXEC_IF_BLOCK(SPEC, _COUNT_SOA_BLOCKS_IMPL, (_BLOCK_GET_LAYOUT(SPEC)))
 
 /*
  * Call the copy constructor for each block
@@ -229,11 +222,46 @@
 /*
  * Call the assignment operator for each block
  */
-#define _DECLARE_BLOCKS_MEMBER_ASSIGNMENT_IMPL(NAME) \
-  BOOST_PP_CAT(NAME, _) = _soa_impl_other.BOOST_PP_CAT(NAME, _);
+#define _DECLARE_BLOCKS_MEMBER_ASSIGNMENT_IMPL(NAME) BOOST_PP_CAT(NAME, _) = _soa_impl_other.BOOST_PP_CAT(NAME, _);
 
 #define _DECLARE_BLOCKS_MEMBER_ASSIGNMENT(R, DATA, SPEC) \
   _EXEC_IF_BLOCK(SPEC, _DECLARE_BLOCKS_MEMBER_ASSIGNMENT_IMPL, (_BLOCK_GET_NAME(SPEC)))
+
+/*
+ * Check the equality of sizes for each block
+ */
+#define _CHECK_VIEW_SIZES_IMPL(NAME, CLASS_NAME)                                                                      \
+  if (sizes_[index] < view.NAME().metadata().size()) {                                                                \
+    throw std::runtime_error("In " #CLASS_NAME "::deepCopy method: number of elements mismatch for block " #NAME ""); \
+  }                                                                                                                   \
+  index++;
+
+#define _CHECK_VIEW_SIZES(R, DATA, SPEC) _EXEC_IF_BLOCK(SPEC, _CHECK_VIEW_SIZES_IMPL, (_BLOCK_GET_NAME(SPEC), DATA))
+
+/*
+ * Call the deepCopy method for each block
+ */
+#define _DEEP_COPY_VIEW_COLUMNS_IMPL(NAME) BOOST_PP_CAT(NAME, _).deepCopy(view.NAME());
+
+#define _DEEP_COPY_VIEW_COLUMNS(R, DATA, SPEC) \
+  _EXEC_IF_BLOCK(SPEC, _DEEP_COPY_VIEW_COLUMNS_IMPL, (_BLOCK_GET_NAME(SPEC)))
+
+/*
+ * Call ROOTReadstreamer for each block.
+ */
+#define _STREAMER_READ_SOA_BLOCK_DATA_MEMBER_IMPL(NAME) \
+  BOOST_PP_CAT(NAME, _).ROOTReadStreamer(onfile.BOOST_PP_CAT(NAME, _));
+
+#define _STREAMER_READ_SOA_BLOCK_DATA_MEMBER(R, DATA, SPEC) \
+  _EXEC_IF_BLOCK(SPEC, _STREAMER_READ_SOA_BLOCK_DATA_MEMBER_IMPL, (_BLOCK_GET_NAME(SPEC)))
+
+/*
+ * Call ROOTStreamerCleaner for each block.
+ */
+#define _ROOT_FREE_SOA_BLOCK_COLUMN_OR_SCALAR_IMPL(NAME) BOOST_PP_CAT(NAME, _).ROOTStreamerCleaner();
+
+#define _ROOT_FREE_SOA_BLOCK_COLUMN_OR_SCALAR(R, DATA, SPEC) \
+  _EXEC_IF_BLOCK(SPEC, _ROOT_FREE_SOA_BLOCK_COLUMN_OR_SCALAR_IMPL, (_BLOCK_GET_NAME(SPEC)))
 
 /*
  * Declare the data members for the SoA by blocks
@@ -265,6 +293,23 @@
             bool RESTRICT_QUALIFY = mudock::soa::RestrictQualify::Default,                                                \
             mudock::soa::RangeChecking::Mode RANGE_CHECKING = mudock::soa::RangeChecking::Default>                           \
     struct ViewTemplateFreeParams;                                                                                     \
+                                                                                                                       \
+    SOA_HOST_ONLY                                                                                                      \
+    void soaToStreamInternal(std::ostream & _soa_impl_os) const {                                                      \
+      _soa_impl_os << #CLASS "([";                                                                                     \
+      for (auto it = sizes_.begin(); it != sizes_.end(); ++it) {                                                       \
+          if (it != sizes_.begin()) {_soa_impl_os << ", ";}                                                            \
+          _soa_impl_os << *it;                                                                                         \
+      }                                                                                                                \
+      _soa_impl_os << "] elements, in " << blocksNumber << " blocks, byte alignement= " << alignment << "): \n";       \
+      _soa_impl_os << "  sizeof(" #CLASS "): " << sizeof(Self) << "\n";                                               \
+      _soa_impl_os << "  The " << blocksNumber << " blocks are:\n\n";                                                  \
+      byte_size_type _soa_impl_offset = 0;                                                                             \
+      size_type index = 0;                                                                                             \
+      _ITERATE_ON_ALL(_DECLARE_SOA_BLOCKS_STREAM_INFO, ~, __VA_ARGS__)                                                 \
+      _soa_impl_os << "Final offset of all blocks = " << _soa_impl_offset << " computeDataSize(...): "                 \
+      << computeDataSize(sizes_) << "\n\n";                                                                            \
+    }                                                                                                                  \
                                                                                                                        \
     /* Helper function to compute the total number of blocks */                                                        \
     static constexpr size_type computeBlocksNumber() {                                                                 \
@@ -384,6 +429,7 @@
                                                                                                                        \
       /* Accessors for the const views for each block */                                                               \
       _ITERATE_ON_ALL(_DECLARE_ACCESSORS_CONST_VIEW_BLOCKS, ~, __VA_ARGS__)                                            \
+      ENUM_IF_VALID(_ITERATE_ON_ALL(GENERATE_CONST_VIEW_METHODS, ~, __VA_ARGS__))                                      \
                                                                                                                        \
       private:                                                                                                         \
         _ITERATE_ON_ALL(_DECLARE_MEMBERS_CONST_VIEW_BLOCKS, ~, __VA_ARGS__)                                            \
@@ -466,6 +512,7 @@
                                                                                                                        \
       /* Accessors for the views for each block */                                                                     \
       _ITERATE_ON_ALL(_DECLARE_ACCESSORS_VIEW_BLOCKS, ~, __VA_ARGS__)                                                  \
+      ENUM_IF_VALID(_ITERATE_ON_ALL(GENERATE_VIEW_METHODS, ~, __VA_ARGS__))                                            \
                                                                                                                        \
        /* Data members inherited from the ConstView */                                                                 \
     };                                                                                                                 \
@@ -526,6 +573,28 @@
       ConstViewTemplate<RESTRICT_QUALIFY, RANGE_CHECKING> const& view)  {                                              \
       return ViewTemplate<RESTRICT_QUALIFY, RANGE_CHECKING>{                                                           \
         _ITERATE_ON_ALL_COMMA(_DECLARE_CONST_CAST_VIEWS, ~, __VA_ARGS__)};                                             \
+    }                                                                                                                  \
+                                                                                                                       \
+    /*                                                                                                                 \
+     * Method for copying the data from a generic ConstView by blocks to a memory blob.                                \
+     * Host-only data can be handled by this method.                                                                   \
+     */                                                                                                                \
+    SOA_HOST_ONLY void deepCopy(ConstView const& view) {                                                               \
+      size_type index = 0;                                                                                             \
+      _ITERATE_ON_ALL(_CHECK_VIEW_SIZES, CLASS, __VA_ARGS__)                                                           \
+      _ITERATE_ON_ALL(_DEEP_COPY_VIEW_COLUMNS, ~, __VA_ARGS__)                                                         \
+    }                                                                                                                  \
+                                                                                                                       \
+    /* ROOT read streamer */                                                                                           \
+    template <typename T>                                                                                              \
+    void ROOTReadStreamer(T & onfile) {                                                                                \
+      _ITERATE_ON_ALL(_STREAMER_READ_SOA_BLOCK_DATA_MEMBER, ~, __VA_ARGS__)                                            \
+    }                                                                                                                  \
+                                                                                                                       \
+    /* ROOT allocation cleanup */                                                                                      \
+    void ROOTStreamerCleaner() {                                                                                       \
+      /* This function should only be called from the PortableCollection ROOT streamer */                              \
+      _ITERATE_ON_ALL(_ROOT_FREE_SOA_BLOCK_COLUMN_OR_SCALAR, ~, __VA_ARGS__)                                           \
     }                                                                                                                  \
                                                                                                                        \
     private:                                                                                                           \
