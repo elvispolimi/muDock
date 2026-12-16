@@ -98,7 +98,7 @@ namespace mudock {
   // LoadCommonData=true makes this stage own binding, input loading, and H2D copy.
   template<typename buffer_type, bool LoadCommonData = true>
   struct geometric_stage: public transform<buffer_type, LoadCommonData> {
-    using queue_t = typename buffer_type::queue_type;
+    using queue_t = typename buffer_type::queue_t;
 
     geometric_stage(std::shared_ptr<buffer_type> _data, dynamic_molecule& protein,
               ligand_placement _placement = {})

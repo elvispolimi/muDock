@@ -93,7 +93,7 @@ namespace mudock {
   // LoadCommonData=true makes this stage own binding, input loading, and H2D copy.
   template<typename buffer_type, bool LoadCommonData = true>
   struct adt_score_stage: public scoring<buffer_type, LoadCommonData> {
-    using queue_type = typename buffer_type::queue_type;
+    using queue_type = typename buffer_type::queue_t;
     static constexpr const char stage_name[] = "ADT";
 
     adt_score_stage(std::shared_ptr<buffer_type> _data,

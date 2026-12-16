@@ -187,6 +187,7 @@ namespace mudock {
   template<typename SoA, typename queue_type>
   class soa_buffer {
   public:
+    using queue_t = queue_type;
     using soa_type = SoA;
     using size_type = typename SoA::size_type;
     using size_array = std::array<size_type, SoA::blocksNumber>;
