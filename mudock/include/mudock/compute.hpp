@@ -8,7 +8,6 @@
 #include <mudock/compute/genetic.hpp>
 #include <mudock/compute/geometric_transform.hpp>
 #include <mudock/compute/manager.hpp>
-#include <mudock/compute/object.hpp>
 #include <mudock/compute/parse_ids.hpp>
 #include <mudock/compute/pipeline.hpp>
 #include <mudock/compute/pipeline_selector.hpp>

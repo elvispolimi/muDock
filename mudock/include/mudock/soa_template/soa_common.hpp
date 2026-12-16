@@ -418,7 +418,7 @@ namespace mudock::soa {
     SOA_HOST_DEVICE SOA_INLINE T& operator()() { return *params_.addr_; }
     using NoParamReturnType = T&;
     using ParamReturnType   = void;
-    SOA_HOST_DEVICE SOA_INLINE void operator()(size_type index) const {
+    SOA_HOST_DEVICE SOA_INLINE void operator()(size_type index [[maybe_unused]]) const {
       assert(false && "Indexed access impossible for SoA scalars.");
     }
 
@@ -439,7 +439,7 @@ namespace mudock::soa {
     SOA_HOST_DEVICE SOA_INLINE T const& operator()() const { return *params_.addr_; }
     using NoParamReturnType = T const&;
     using ParamReturnType   = void;
-    SOA_HOST_DEVICE SOA_INLINE void operator()(size_type index) const {
+    SOA_HOST_DEVICE SOA_INLINE void operator()(size_type index [[maybe_unused]]) const {
       assert(false && "Indexed access impossible for SoA scalars.");
     }
 
@@ -582,14 +582,14 @@ namespace mudock::soa::detail {
   template<typename T>
   auto getSpanToColumn(const mudock::soa::SoAParametersImpl<mudock::soa::SoAColumnType::scalar, T>& column,
                        mudock::soa::size_type,
-                       mudock::soa::byte_size_type alignment) {
+                       mudock::soa::byte_size_type) {
     return std::span(column.addr_, 1);
   }
 
   template<typename T>
   auto getSpanToColumn(const mudock::soa::SoAParametersImpl<mudock::soa::SoAColumnType::column, T>& column,
                        mudock::soa::size_type elements,
-                       mudock::soa::byte_size_type alignment) {
+                       mudock::soa::byte_size_type) {
     return std::span(column.addr_, elements);
   }
 

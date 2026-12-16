@@ -32,7 +32,6 @@ list(
   "${header_path}/${header_prefix}/compute/threadpool.hpp"
   "${header_path}/${header_prefix}/compute/worker.hpp"
   "${header_path}/${header_prefix}/compute/queue.hpp"
-  "${header_path}/${header_prefix}/compute/object.hpp"
   "${header_path}/${header_prefix}/data_formats/adt_score_soa.hpp"
   "${header_path}/${header_prefix}/data_formats/batch_soa.hpp"
   "${header_path}/${header_prefix}/data_formats/coordinates_soa.hpp"

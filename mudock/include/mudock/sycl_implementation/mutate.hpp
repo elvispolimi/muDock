@@ -199,6 +199,7 @@ namespace mudock {
           }
         }
         const auto& sub_group = it.get_sub_group();
+        const auto atom_count = static_cast<fp_type>(num_atoms);
         fp_type reference_x{0}, reference_y{0}, reference_z{0};
         for (int atom_index = local_thread_id; atom_index < MAX_ATOMS; atom_index += MUDOCK_SYCL_WG_SIZE) {
           if (atom_index < num_atoms) {
@@ -207,9 +208,9 @@ namespace mudock {
             reference_z += z_data_chromosome[atom_index];
           }
         }
-        reference_x = sycl::reduce_over_group(sub_group, reference_x, sycl::plus<fp_type>()) / num_atoms;
-        reference_y = sycl::reduce_over_group(sub_group, reference_y, sycl::plus<fp_type>()) / num_atoms;
-        reference_z = sycl::reduce_over_group(sub_group, reference_z, sycl::plus<fp_type>()) / num_atoms;
+        reference_x = sycl::reduce_over_group(sub_group, reference_x, sycl::plus<fp_type>()) / atom_count;
+        reference_y = sycl::reduce_over_group(sub_group, reference_y, sycl::plus<fp_type>()) / atom_count;
+        reference_z = sycl::reduce_over_group(sub_group, reference_z, sycl::plus<fp_type>()) / atom_count;
 
         // change the molecule shape
         MUDOCK_PRAGMA_UNROLL(MUDOCK_UNROLL_FACTOR)
@@ -234,9 +235,9 @@ namespace mudock {
             transformed_z += z_data_chromosome[atom_index];
           }
         }
-        transformed_x = sycl::reduce_over_group(sub_group, transformed_x, sycl::plus<fp_type>()) / num_atoms;
-        transformed_y = sycl::reduce_over_group(sub_group, transformed_y, sycl::plus<fp_type>()) / num_atoms;
-        transformed_z = sycl::reduce_over_group(sub_group, transformed_z, sycl::plus<fp_type>()) / num_atoms;
+        transformed_x = sycl::reduce_over_group(sub_group, transformed_x, sycl::plus<fp_type>()) / atom_count;
+        transformed_y = sycl::reduce_over_group(sub_group, transformed_y, sycl::plus<fp_type>()) / atom_count;
+        transformed_z = sycl::reduce_over_group(sub_group, transformed_z, sycl::plus<fp_type>()) / atom_count;
         const fp_type recenter_x = reference_x - transformed_x;
         const fp_type recenter_y = reference_y - transformed_y;
         const fp_type recenter_z = reference_z - transformed_z;
