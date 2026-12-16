@@ -5,7 +5,6 @@
 #include <limits>
 #include <mudock/data_formats/soa_buffer.hpp>
 #include <mudock/sycl_implementation/queue_sycl.hpp>
-#include <mudock/soa_template/soa_blocks.hpp>
 #include <mudock/soa_template/soa_layout.hpp>
 #include <mudock/type_alias.hpp>
 
@@ -51,8 +50,6 @@ namespace mudock {
 
   GENERATE_SOA_LAYOUT(SyclRandomStates, SOA_COLUMN(XORWOWState, states))
 
-  GENERATE_SOA_BLOCKS(SyclRandomData, SOA_BLOCK(random, SyclRandomStates))
-
   struct sycl_random_object {
     sycl_random_object(std::shared_ptr<queue_sycl> q_): q(q_), state(q) {};
     sycl_random_object(const sycl_random_object &)            = delete;
@@ -63,11 +60,11 @@ namespace mudock {
     void alloc(const std::size_t num_elements);
     void alloc(const std::size_t num_elements, const std::size_t seed);
 
-    [[nodiscard]] inline auto dev_pointer() { return state.view().random().states().data(); }
+    [[nodiscard]] inline auto dev_pointer() { return state.view().states().data(); }
 
   private:
     std::shared_ptr<queue_sycl> q;
-    using state_layout = SyclRandomData<>;
+    using state_layout = SyclRandomStates<>;
     soa_device_buffer<state_layout, queue_sycl> state;
     std::size_t size = 0;
   };
