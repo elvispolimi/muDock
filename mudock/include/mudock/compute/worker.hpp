@@ -135,7 +135,7 @@ namespace mudock {
 #ifdef MUDOCK_USE_MPI
       MPI_Comm_rank(MPI_COMM_WORLD, &id);
       // done in the constructor because the workers are created before the producer starts
-      stealer = work_stealer::claim(input_stack);
+      stealer = work_stealer::claim(input_stack, rob);
 #endif
     }
 

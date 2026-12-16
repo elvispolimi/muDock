@@ -51,6 +51,8 @@ namespace mudock {
 
     std::shared_ptr<safe_queue<static_molecule>> input_stack;
 
+    std::shared_ptr<reorder_buffer<static_molecule>> rob;
+
     std::unordered_set<int> known_workers_done; // MPI ranks that have no more work to give
     bool stealing_finished = false;             // this rank will not send any more steal requests
 
@@ -74,8 +76,16 @@ namespace mudock {
 
     // The stealer keeps the input queue open after the local producer is done, so that stolen ligands can
     // still be enqueued. It is released when the work stealing is over (see request_step).
-    work_stealer(std::shared_ptr<safe_queue<static_molecule>> input, const int rank, const int num_ranks)
-        : id(rank), N(num_ranks), input_stack(std::move(input)) {
+    work_stealer(
+      std::shared_ptr<safe_queue<static_molecule>> input,
+      std::shared_ptr<reorder_buffer<static_molecule>> rb,
+      const int rank, 
+      const int num_ranks
+    ) : id(rank), 
+      N(num_ranks), 
+      input_stack(std::move(input)),
+      rob(std::move(rb))
+    {
       input_stack->hold_open();
     }
 
@@ -162,14 +172,17 @@ namespace mudock {
     // Returns the stealer of this rank if the caller is the first to ask and there are other ranks,
     // otherwise std::nullopt. Must be called before the producer of `input` is done (i.e. when the
     // workers are created), otherwise the queue may already be closed.
-    static std::optional<work_stealer> claim(std::shared_ptr<safe_queue<static_molecule>> input) {
+    static std::optional<work_stealer> claim(
+      std::shared_ptr<safe_queue<static_molecule>> input,
+      std::shared_ptr<reorder_buffer<static_molecule>> rb
+    ) {
       int rank = 0, num_ranks = 1;
       MPI_Comm_rank(MPI_COMM_WORLD, &rank);
       MPI_Comm_size(MPI_COMM_WORLD, &num_ranks);
       if (num_ranks <= 1 || mpi_stealer_claimed.exchange(true)) {
         return std::nullopt;
       }
-      return work_stealer(std::move(input), rank, num_ranks);
+      return work_stealer(std::move(input), std::move(rb), rank, num_ranks);
     }
 
     // true when this rank has stopped stealing and every rank has stopped sending requests
