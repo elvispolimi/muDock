@@ -12,12 +12,12 @@ namespace mudock::soa {
   /* Traits for the different column type scenarios */
   /* Value traits passes the class as is in the case of column type and return
    * an empty class with functions returning non-scalar as accessors. */
-  template<class C, SoAColumnType COLUMN_TYPE>
-  struct ConstValueTraits: public C {
+  template <class C, SoAColumnType COLUMN_TYPE>
+  struct ConstValueTraits : public C {
     using C::C;
   };
 
-  template<class C>
+  template <class C>
   struct ConstValueTraits<C, SoAColumnType::scalar> {
     // Just take to SoAValue type to generate the right constructor.
     SOA_HOST_DEVICE SOA_INLINE ConstValueTraits(size_type, const typename C::valueType*) {}
@@ -28,54 +28,89 @@ namespace mudock::soa {
 
   /* Helper to extract the column type from a ConstValue type
    * and so to avoid commas inside macros. */
-  template<typename C>
+  template <typename C>
   struct ColumnTypeOf;
 
-  template<SoAColumnType CT, typename T, byte_size_type ALIGNMENT, bool RESTRICT>
+  template <SoAColumnType CT, typename T, byte_size_type ALIGNMENT, bool RESTRICT>
   struct ColumnTypeOf<SoAConstValue<CT, T, ALIGNMENT, RESTRICT>> {
     static constexpr SoAColumnType value = CT;
   };
 
-  template<typename C>
+  template <typename C>
   using ConstValueTraitsFromC = mudock::soa::ConstValueTraits<C, ColumnTypeOf<C>::value>;
-} // namespace mudock::soa
+}  // namespace mudock::soa
 // namespace mudock::soa
 
 // -------- MACROS FOR GENERATING SOA LAYOUT --------
 
-#define _DEFINE_METADATA_MEMBERS_IMPL(VALUE_TYPE, CPP_TYPE, NAME, ARGS)                                    \
-  _SWITCH_ON_TYPE(                                                                                         \
-      VALUE_TYPE, /* Scalar */                                                                             \
-      constexpr static mudock::soa::SoAColumnType BOOST_PP_CAT(ColumnTypeOf_, NAME) =                      \
-          mudock::soa::SoAColumnType::scalar;                                                              \
-      using BOOST_PP_CAT(ParametersTypeOf_, NAME) =                                                        \
-          mudock::soa::SoAParameters_ColumnType<mudock::soa::SoAColumnType::scalar>::DataType<CPP_TYPE>;   \
-      SOA_HOST_DEVICE SOA_INLINE BOOST_PP_CAT(ParametersTypeOf_, NAME) BOOST_PP_CAT(parametersOf_, NAME)() \
-          const {                                                                                          \
-            return BOOST_PP_CAT(ParametersTypeOf_,                                                         \
-                                NAME)(reinterpret_cast<mudock::soa::detail::EnumTraits<CPP_TYPE>::type*>(  \
-                parent_.BOOST_PP_CAT(NAME, _)));                                                           \
-          }, /* Column */                                                                                  \
-      constexpr static mudock::soa::SoAColumnType BOOST_PP_CAT(ColumnTypeOf_, NAME) =                      \
-          mudock::soa::SoAColumnType::column;                                                              \
-      using BOOST_PP_CAT(ParametersTypeOf_, NAME) =                                                        \
-          mudock::soa::SoAParameters_ColumnType<mudock::soa::SoAColumnType::column>::DataType<CPP_TYPE>;   \
-      SOA_HOST_DEVICE SOA_INLINE BOOST_PP_CAT(ParametersTypeOf_, NAME) BOOST_PP_CAT(parametersOf_, NAME)() \
-          const {                                                                                          \
-            return BOOST_PP_CAT(ParametersTypeOf_,                                                         \
-                                NAME)(reinterpret_cast<mudock::soa::detail::EnumTraits<CPP_TYPE>::type*>(  \
-                parent_.BOOST_PP_CAT(NAME, _)));                                                           \
-          })                                                                                               \
-  SOA_HOST_DEVICE SOA_INLINE auto* BOOST_PP_CAT(addressOf_, NAME)() {                                      \
-    return parent_.metadata().BOOST_PP_CAT(parametersOf_, NAME)().addr_;                                   \
-  }                                                                                                        \
-  SOA_HOST_DEVICE SOA_INLINE const auto* BOOST_PP_CAT(addressOf_, NAME)() const {                          \
-    return parent_.metadata().BOOST_PP_CAT(parametersOf_, NAME)().addr_;                                   \
-  }                                                                                                        \
-  SOA_HOST_DEVICE SOA_INLINE byte_size_type BOOST_PP_CAT(NAME, Pitch()) const {                            \
-    return mudock::soa::detail::ComputePitch<BOOST_PP_CAT(ParametersTypeOf_, NAME)>{}(                     \
-        parent_.elements_,                                                                                 \
-        ParentClass::alignment);                                                                           \
+#define _COUNT_SOA_METHODS_IMPL(VALUE_TYPE, CPP_TYPE, NAME, ARGS, DATA) \
+  BOOST_PP_IF(BOOST_PP_EQUAL(VALUE_TYPE, _VALUE_TYPE_METHOD), DATA++;, BOOST_PP_EMPTY())
+
+#define _COUNT_SOA_METHODS(R, DATA, TYPE_NAME) \
+  BOOST_PP_EXPAND(_COUNT_SOA_METHODS_IMPL BOOST_PP_TUPLE_PUSH_BACK(TYPE_NAME, DATA))
+
+#define _COUNT_SOA_CONST_METHODS_IMPL(VALUE_TYPE, CPP_TYPE, NAME, ARGS, DATA) \
+  BOOST_PP_IF(BOOST_PP_EQUAL(VALUE_TYPE, _VALUE_TYPE_CONST_METHOD), DATA++;, BOOST_PP_EMPTY())
+
+#define _COUNT_SOA_CONST_METHODS(R, DATA, TYPE_NAME) \
+  BOOST_PP_EXPAND(_COUNT_SOA_CONST_METHODS_IMPL BOOST_PP_TUPLE_PUSH_BACK(TYPE_NAME, DATA))
+
+// clang-format off
+#define _DECLARE_SOA_STREAM_INFO_IMPL(VALUE_TYPE, CPP_TYPE, NAME, ARGS)                     \
+  mudock::soa::detail::PrintColumn<BOOST_PP_CAT(typename Metadata::ParametersTypeOf_, NAME)>{} \
+  (_soa_impl_os, BOOST_PP_STRINGIZE(NAME), _soa_impl_offset, elements_, alignment);
+// clang-format on
+
+#define _DECLARE_SOA_STREAM_INFO(R, DATA, TYPE_NAME)                                        \
+  BOOST_PP_IF(BOOST_PP_GREATER(BOOST_PP_TUPLE_ELEM(0, TYPE_NAME), _VALUE_LAST_COLUMN_TYPE), \
+              BOOST_PP_EMPTY(),                                                             \
+              BOOST_PP_EXPAND(_DECLARE_SOA_STREAM_INFO_IMPL TYPE_NAME))
+
+/**
+ * Metadata member computing column pitch
+ */
+// clang-format off
+#define _DEFINE_METADATA_MEMBERS_IMPL(VALUE_TYPE, CPP_TYPE, NAME, ARGS)                                                \
+  _SWITCH_ON_TYPE(VALUE_TYPE,                                                                                          \
+      /* Scalar */                                                                                                     \
+      constexpr static mudock::soa::SoAColumnType BOOST_PP_CAT(ColumnTypeOf_, NAME) = mudock::soa::SoAColumnType::scalar;    \
+      using BOOST_PP_CAT(ParametersTypeOf_, NAME) =                                                                    \
+        mudock::soa::SoAParameters_ColumnType<mudock::soa::SoAColumnType::scalar>::DataType<CPP_TYPE>;                       \
+      SOA_HOST_DEVICE SOA_INLINE                                                                                       \
+      BOOST_PP_CAT(ParametersTypeOf_, NAME) BOOST_PP_CAT(parametersOf_, NAME)() const {                                \
+        return  BOOST_PP_CAT(ParametersTypeOf_, NAME)                                                                  \
+                (reinterpret_cast<mudock::soa::detail::EnumTraits<CPP_TYPE>::type*>(parent_.BOOST_PP_CAT(NAME, _)));      \
+      },                                                                                                               \
+      /* Column */                                                                                                     \
+      constexpr static mudock::soa::SoAColumnType BOOST_PP_CAT(ColumnTypeOf_, NAME) = mudock::soa::SoAColumnType::column;    \
+      using BOOST_PP_CAT(ParametersTypeOf_, NAME) =                                                                    \
+        mudock::soa::SoAParameters_ColumnType<mudock::soa::SoAColumnType::column>::DataType<CPP_TYPE>;                       \
+      SOA_HOST_DEVICE SOA_INLINE                                                                                       \
+      BOOST_PP_CAT(ParametersTypeOf_, NAME) BOOST_PP_CAT(parametersOf_, NAME)() const {                                \
+        return  BOOST_PP_CAT(ParametersTypeOf_, NAME)                                                                  \
+                (reinterpret_cast<mudock::soa::detail::EnumTraits<CPP_TYPE>::type*>(parent_.BOOST_PP_CAT(NAME, _)));      \
+      },                                                                                                               \
+      /* Eigen column */                                                                                               \
+      constexpr static mudock::soa::SoAColumnType BOOST_PP_CAT(ColumnTypeOf_, NAME) = mudock::soa::SoAColumnType::eigen;     \
+      using BOOST_PP_CAT(ParametersTypeOf_, NAME) =                                                                    \
+          mudock::soa::SoAParameters_ColumnType<mudock::soa::SoAColumnType::eigen>::DataType<CPP_TYPE>;                      \
+      SOA_HOST_DEVICE SOA_INLINE                                                                                       \
+      BOOST_PP_CAT(ParametersTypeOf_, NAME) BOOST_PP_CAT(parametersOf_, NAME)() const {                                \
+        return BOOST_PP_CAT(ParametersTypeOf_, NAME) (parent_.BOOST_PP_CAT(NAME, _),                                   \
+                                                      parent_.BOOST_PP_CAT(NAME, Stride_));                            \
+      }                                                                                                                \
+  )                                                                                                                    \
+  SOA_HOST_DEVICE SOA_INLINE                                                                                           \
+  auto* BOOST_PP_CAT(addressOf_, NAME)() {                                                                             \
+    return parent_.metadata().BOOST_PP_CAT(parametersOf_, NAME)().addr_;                                               \
+  }                                                                                                                    \
+  SOA_HOST_DEVICE SOA_INLINE                                                                                           \
+  const auto* BOOST_PP_CAT(addressOf_, NAME)() const {                                                                 \
+    return parent_.metadata().BOOST_PP_CAT(parametersOf_, NAME)().addr_;                                               \
+  }                                                                                                                    \
+  SOA_HOST_DEVICE SOA_INLINE byte_size_type BOOST_PP_CAT(NAME, Pitch()) const {                                        \
+    return mudock::soa::detail::ComputePitch<BOOST_PP_CAT(ParametersTypeOf_, NAME)>{}(parent_.elements_,                  \
+                                                                                   ParentClass::alignment);            \
   }
 // clang-format on
 
@@ -104,7 +139,8 @@ namespace mudock::soa {
 #define _DECLARE_CONST_DESCRIPTOR_PARAMETER_TYPES_IMPL(VALUE_TYPE, CPP_TYPE, NAME, ARGS)            \
   (_SWITCH_ON_TYPE(VALUE_TYPE,                                                                      \
       mudock::soa::SoAConstParameters_ColumnType<mudock::soa::SoAColumnType::scalar>::DataType<CPP_TYPE>, \
-      mudock::soa::SoAConstParameters_ColumnType<mudock::soa::SoAColumnType::column>::DataType<CPP_TYPE>)  \
+      mudock::soa::SoAConstParameters_ColumnType<mudock::soa::SoAColumnType::column>::DataType<CPP_TYPE>, \
+      mudock::soa::SoAConstParameters_ColumnType<mudock::soa::SoAColumnType::eigen>::DataType<CPP_TYPE>)  \
   )
 // clang-format on
 
@@ -115,7 +151,8 @@ namespace mudock::soa {
 #define _DECLARE_DESCRIPTOR_PARAMETER_TYPES_IMPL(VALUE_TYPE, CPP_TYPE, NAME, ARGS)             \
   (_SWITCH_ON_TYPE(VALUE_TYPE,                                                                 \
       mudock::soa::SoAParameters_ColumnType<mudock::soa::SoAColumnType::scalar>::DataType<CPP_TYPE>, \
-      mudock::soa::SoAParameters_ColumnType<mudock::soa::SoAColumnType::column>::DataType<CPP_TYPE>)  \
+      mudock::soa::SoAParameters_ColumnType<mudock::soa::SoAColumnType::column>::DataType<CPP_TYPE>, \
+      mudock::soa::SoAParameters_ColumnType<mudock::soa::SoAColumnType::eigen>::DataType<CPP_TYPE>)  \
   )
 // clang-format on
 
@@ -166,12 +203,13 @@ namespace mudock::soa {
               BOOST_PP_EMPTY(),                                                             \
               BOOST_PP_EXPAND(_ASSIGN_SPAN_TO_COLUMNS_IMPL TYPE_NAME))
 
-#define _DECLARE_COLUMN_TYPE_IMPL(VALUE_TYPE, CPP_TYPE, NAME, ARGS)                                    \
-  BOOST_PP_IF(BOOST_PP_GREATER(VALUE_TYPE, _VALUE_LAST_COLUMN_TYPE),                                   \
-              BOOST_PP_EMPTY(),                                                                        \
-              (mudock::soa::SoAColumnType::BOOST_PP_IF(BOOST_PP_EQUAL(VALUE_TYPE, _VALUE_TYPE_SCALAR), \
-                                                       scalar,                                         \
-                                                       column)))
+#define _DECLARE_COLUMN_TYPE_IMPL(VALUE_TYPE, CPP_TYPE, NAME, ARGS)  \
+  BOOST_PP_IF(BOOST_PP_GREATER(VALUE_TYPE, _VALUE_LAST_COLUMN_TYPE), \
+              BOOST_PP_EMPTY(),                                      \
+              (mudock::soa::SoAColumnType::BOOST_PP_IF(                 \
+                  BOOST_PP_EQUAL(VALUE_TYPE, _VALUE_TYPE_SCALAR),    \
+                  scalar,                                            \
+                  BOOST_PP_IF(BOOST_PP_EQUAL(VALUE_TYPE, _VALUE_TYPE_COLUMN), column, eigen))))
 
 #define _DECLARE_COLUMN_TYPE(R, DATA, TYPE_NAME) BOOST_PP_EXPAND(_DECLARE_COLUMN_TYPE_IMPL TYPE_NAME)
 
@@ -181,7 +219,12 @@ namespace mudock::soa {
       /* Scalar */                                                                                                     \
       (BOOST_PP_CAT(NAME, _)(nullptr)),                                                                                \
       /* Column */                                                                                                     \
-      (BOOST_PP_CAT(NAME, _)(nullptr)))
+      (BOOST_PP_CAT(NAME, _)(nullptr)),                                                                                \
+      /* Eigen column */                                                                                               \
+      (BOOST_PP_CAT(NAME, ElementsWithPadding_)(0))                                                                    \
+      (BOOST_PP_CAT(NAME, _)(nullptr))                                                                                 \
+      (BOOST_PP_CAT(NAME, Stride_)(0))                                                                                 \
+)
 // clang-format on
 
 #define _DECLARE_MEMBER_TRIVIAL_CONSTRUCTION(R, DATA, TYPE_NAME)                            \
@@ -195,7 +238,14 @@ namespace mudock::soa {
       /* Scalar */                                                                                                     \
       (BOOST_PP_CAT(NAME, _){_soa_impl_other.BOOST_PP_CAT(NAME, _)}),                                                  \
       /* Column */                                                                                                     \
-      (BOOST_PP_CAT(NAME, _){_soa_impl_other.BOOST_PP_CAT(NAME, _)}))
+      (BOOST_PP_CAT(NAME, _){_soa_impl_other.BOOST_PP_CAT(NAME, _)}),                                                  \
+      /* Eigen column */                                                                                               \
+      (BOOST_PP_CAT(NAME, ElementsWithPadding_){_soa_impl_other.BOOST_PP_CAT(NAME, ElementsWithPadding_)})             \
+      (BOOST_PP_CAT(NAME, _){_soa_impl_other.BOOST_PP_CAT(NAME, _)})                                                   \
+      (BOOST_PP_CAT(NAME, Stride_){_soa_impl_other.BOOST_PP_CAT(NAME, Stride_)})                                       \
+      (BOOST_PP_CAT(NAME, Rows_){_soa_impl_other.BOOST_PP_CAT(NAME, Rows_)})                                           \
+      (BOOST_PP_CAT(NAME, Cols_){_soa_impl_other.BOOST_PP_CAT(NAME, Cols_)})                                           \
+  )
 // clang-format on
 
 #define _DECLARE_MEMBER_COPY_CONSTRUCTION(R, DATA, TYPE_NAME)                               \
@@ -209,7 +259,14 @@ namespace mudock::soa {
       /* Scalar */                                                                                                     \
       BOOST_PP_CAT(NAME, _) = _soa_impl_other.BOOST_PP_CAT(NAME, _);,                                                  \
       /* Column */                                                                                                     \
-      BOOST_PP_CAT(NAME, _) = _soa_impl_other.BOOST_PP_CAT(NAME, _);)
+      BOOST_PP_CAT(NAME, _) = _soa_impl_other.BOOST_PP_CAT(NAME, _);,                                                  \
+      /* Eigen column */                                                                                               \
+      BOOST_PP_CAT(NAME, ElementsWithPadding_) = _soa_impl_other.BOOST_PP_CAT(NAME, ElementsWithPadding_);             \
+      BOOST_PP_CAT(NAME, _) = _soa_impl_other.BOOST_PP_CAT(NAME, _);                                                   \
+      BOOST_PP_CAT(NAME, Stride_) = _soa_impl_other.BOOST_PP_CAT(NAME, Stride_);                                       \
+      BOOST_PP_CAT(NAME, Rows_) = _soa_impl_other.BOOST_PP_CAT(NAME, Rows_);                                           \
+      BOOST_PP_CAT(NAME, Cols_) = _soa_impl_other.BOOST_PP_CAT(NAME, Cols_);                                           \
+  )
 // clang-format on
 
 #define _DECLARE_MEMBER_ASSIGNMENT(R, DATA, TYPE_NAME)                                      \
@@ -269,6 +326,18 @@ namespace mudock::soa {
               BOOST_PP_EXPAND(_VALUE_ELEMENT_INITIALIZERS_IMPL TYPE_NAME))
 
 /**
+ * Freeing of the ROOT-allocated column or scalar buffer
+ */
+#define _ROOT_FREE_SOA_COLUMN_OR_SCALAR_IMPL(VALUE_TYPE, CPP_TYPE, NAME, ARGS) \
+  delete[] BOOST_PP_CAT(NAME, _);                                              \
+  BOOST_PP_CAT(NAME, _) = nullptr;
+
+#define _ROOT_FREE_SOA_COLUMN_OR_SCALAR(R, DATA, TYPE_NAME)                                 \
+  BOOST_PP_IF(BOOST_PP_GREATER(BOOST_PP_TUPLE_ELEM(0, TYPE_NAME), _VALUE_LAST_COLUMN_TYPE), \
+              BOOST_PP_EMPTY(),                                                             \
+              BOOST_PP_EXPAND(_ROOT_FREE_SOA_COLUMN_OR_SCALAR_IMPL TYPE_NAME))
+
+/**
  * Computation of the column or scalar pointer location in the memory layout (at SoA construction time)
  */
 // clang-format off
@@ -281,7 +350,18 @@ namespace mudock::soa {
       /* Column */                                                                                                     \
       BOOST_PP_CAT(NAME, _) = reinterpret_cast<mudock::soa::detail::EnumTraits<CPP_TYPE>::value_type*>(_soa_impl_curMem); \
       _soa_impl_curMem += mudock::soa::alignSize(elements_ * sizeof(CPP_TYPE), alignment);                                \
-      )                                                                                                                    \
+      ,                                                                                                                \
+      /* Eigen column */                                                                                               \
+      BOOST_PP_CAT(NAME, Stride_) = mudock::soa::alignSize(elements_ * sizeof(CPP_TYPE::Scalar), alignment)               \
+        / sizeof(CPP_TYPE::Scalar);                                                                                    \
+      BOOST_PP_CAT(NAME, ElementsWithPadding_) = BOOST_PP_CAT(NAME, Stride_)                                           \
+        *  CPP_TYPE::RowsAtCompileTime * CPP_TYPE::ColsAtCompileTime;                                                  \
+      BOOST_PP_CAT(NAME, Rows_) = CPP_TYPE::RowsAtCompileTime;                                                         \
+      BOOST_PP_CAT(NAME, Cols_) = CPP_TYPE::ColsAtCompileTime;                                                         \
+      BOOST_PP_CAT(NAME, _) = reinterpret_cast<CPP_TYPE::Scalar*>(_soa_impl_curMem);                                   \
+      _soa_impl_curMem += mudock::soa::alignSize(elements_ * sizeof(CPP_TYPE::Scalar), alignment)                         \
+        * CPP_TYPE::RowsAtCompileTime * CPP_TYPE::ColsAtCompileTime;                                                   \
+  )                                                                                                                    \
   if constexpr (alignmentEnforcement == AlignmentEnforcement::enforced)                                                \
     mudock::soa::detail::checkAlignment(BOOST_PP_CAT(NAME, _), alignment,                                                 \
                                      "In layout constructor: misaligned column: " #NAME); \
@@ -319,7 +399,11 @@ namespace mudock::soa {
       SOA_HOST_DEVICE SOA_INLINE CPP_TYPE& NAME(size_type _soa_impl_index) {                                           \
         return BOOST_PP_CAT(NAME, _)[_soa_impl_index];                                                                 \
       }                                                                                                                \
-      )
+      ,                                                                                                                \
+      /* Eigen column */                                                                                               \
+      /* TODO: implement*/                                                                                             \
+      BOOST_PP_EMPTY()                                                                                                 \
+  )
 // clang-format on
 
 #define _DECLARE_SOA_ACCESSOR(R, DATA, TYPE_NAME)                                           \
@@ -341,13 +425,69 @@ namespace mudock::soa {
       SOA_HOST_DEVICE SOA_INLINE CPP_TYPE NAME(size_type _soa_impl_index) const {                                      \
         return *(BOOST_PP_CAT(NAME, _) + _soa_impl_index);                                                             \
       }                                                                                                                \
-      )
+      ,                                                                                                                \
+      /* Eigen column */                                                                                               \
+      SOA_HOST_DEVICE SOA_INLINE CPP_TYPE::Scalar const* NAME() const { return BOOST_PP_CAT(NAME, _); }                \
+      SOA_HOST_DEVICE SOA_INLINE size_type BOOST_PP_CAT(NAME, Stride)() { return BOOST_PP_CAT(NAME, Stride_); }        \
+  )
 // clang-format on
 
 #define _DECLARE_SOA_CONST_ACCESSOR(R, DATA, TYPE_NAME)                                     \
   BOOST_PP_IF(BOOST_PP_GREATER(BOOST_PP_TUPLE_ELEM(0, TYPE_NAME), _VALUE_LAST_COLUMN_TYPE), \
               BOOST_PP_EMPTY(),                                                             \
               BOOST_PP_EXPAND(_DECLARE_SOA_CONST_ACCESSOR_IMPL TYPE_NAME))
+
+/**
+ * SoA member ROOT streamer read (column pointers).
+ */
+// clang-format off
+#define _STREAMER_READ_SOA_DATA_MEMBER_IMPL(VALUE_TYPE, CPP_TYPE, NAME, ARGS)                                          \
+    if (onfile.BOOST_PP_CAT(NAME, _) != nullptr) {                                                                     \
+      _SWITCH_ON_TYPE(VALUE_TYPE,                                                                                      \
+        /* Scalar */                                                                                                   \
+        memcpy(BOOST_PP_CAT(NAME, _), onfile.BOOST_PP_CAT(NAME, _), sizeof(CPP_TYPE));                                 \
+        ,                                                                                                              \
+        /* Column */                                                                                                   \
+        memcpy(BOOST_PP_CAT(NAME, _), onfile.BOOST_PP_CAT(NAME, _), sizeof(CPP_TYPE) * onfile.elements_);              \
+        ,                                                                                                              \
+        /* Eigen column */                                                                                             \
+        const int rows = onfile.BOOST_PP_CAT(NAME, Rows_);                                                             \
+        const int cols = onfile.BOOST_PP_CAT(NAME, Cols_);                                                             \
+        if((rows * cols) > 0 && (rows != CPP_TYPE::RowsAtCompileTime || cols != CPP_TYPE::ColsAtCompileTime)){         \
+          mudock::soa::detail::throwRuntimeError(("Incompatible eigen column dimensions. On file: "                       \
+                                               + std::to_string(rows) + "x" + std::to_string(cols) + ", expected: "    \
+                                               + std::to_string(CPP_TYPE::RowsAtCompileTime) + "x"                     \
+                                               + std::to_string(CPP_TYPE::ColsAtCompileTime)).c_str());                \
+        }                                                                                                              \
+        if(BOOST_PP_CAT(NAME, Stride_) == onfile.BOOST_PP_CAT(NAME, Stride_)) {                                        \
+          memcpy(BOOST_PP_CAT(NAME, _), onfile.BOOST_PP_CAT(NAME, _),                                                  \
+                 sizeof(CPP_TYPE::Scalar) * BOOST_PP_CAT(NAME, ElementsWithPadding_));                                 \
+        } else {                                                                                                       \
+          for (int i = 0; i < CPP_TYPE::RowsAtCompileTime * CPP_TYPE::ColsAtCompileTime; ++i) {                        \
+            memcpy(BOOST_PP_CAT(NAME, _) + i * BOOST_PP_CAT(NAME, Stride_),                                            \
+                   onfile.BOOST_PP_CAT(NAME, _) + i * onfile.BOOST_PP_CAT(NAME, Stride_),                              \
+                   sizeof(CPP_TYPE::Scalar) * onfile.elements_);                                                       \
+          }                                                                                                            \
+        }                                                                                                              \
+      )                                                                                                                \
+    } else {                                                                                                           \
+      _SWITCH_ON_TYPE(VALUE_TYPE,                                                                                      \
+        /* Scalar */                                                                                                   \
+        memset(BOOST_PP_CAT(NAME, _), 0x00, sizeof(CPP_TYPE));                                                         \
+        ,                                                                                                              \
+        /* Column */                                                                                                   \
+        memset(BOOST_PP_CAT(NAME, _), 0x00, sizeof(CPP_TYPE) * onfile.elements_);                                      \
+        ,                                                                                                              \
+        /* Eigen column */                                                                                             \
+        memset(BOOST_PP_CAT(NAME, _), 0x00, sizeof(CPP_TYPE::Scalar) * BOOST_PP_CAT(NAME, ElementsWithPadding_));      \
+      )                                                                                                                \
+    }
+// clang-format on
+
+#define _STREAMER_READ_SOA_DATA_MEMBER(R, DATA, TYPE_NAME)                                  \
+  BOOST_PP_IF(BOOST_PP_GREATER(BOOST_PP_TUPLE_ELEM(0, TYPE_NAME), _VALUE_LAST_COLUMN_TYPE), \
+              BOOST_PP_EMPTY(),                                                             \
+              BOOST_PP_EXPAND(_STREAMER_READ_SOA_DATA_MEMBER_IMPL TYPE_NAME))
 
 // clang-format off
 #define _DECLARE_SOA_DATA_MEMBER_IMPL(VALUE_TYPE, CPP_TYPE, NAME, ARGS) \
@@ -357,7 +497,14 @@ _SWITCH_ON_TYPE(VALUE_TYPE,                                                     
   ,                                                                                                                    \
   /* Column */                                                                                                         \
   mudock::soa::detail::EnumTraits<CPP_TYPE>::value_type* BOOST_PP_CAT(NAME, _) = nullptr;                                 \
-  )
+  ,                                                                                                                    \
+  /* Eigen column */                                                                                                   \
+  size_type BOOST_PP_CAT(NAME, ElementsWithPadding_) = 0; /* For ROOT serialization */                                 \
+  CPP_TYPE::Scalar * BOOST_PP_CAT(NAME, _) = nullptr;                                                                  \
+  byte_size_type BOOST_PP_CAT(NAME, Stride_) = 0;                                                                      \
+  int BOOST_PP_CAT(NAME, Rows_) = 0;                                                                                   \
+  int BOOST_PP_CAT(NAME, Cols_) = 0;                                                                                   \
+)
 // clang-format on
 
 #define _DECLARE_SOA_DATA_MEMBER(R, DATA, TYPE_NAME)                                        \
@@ -366,6 +513,26 @@ _SWITCH_ON_TYPE(VALUE_TYPE,                                                     
               BOOST_PP_EXPAND(_DECLARE_SOA_DATA_MEMBER_IMPL TYPE_NAME))
 
 // clang-format off
+#define _COPY_VIEW_COLUMNS_IMPL(VALUE_TYPE, CPP_TYPE, NAME, ARGS)           \
+  _SWITCH_ON_TYPE(VALUE_TYPE, /* Scalar */                                  \
+                  memcpy(BOOST_PP_CAT(this->metadata().addressOf_, NAME)(), \
+                         BOOST_PP_CAT(view.metadata().addressOf_, NAME)(),  \
+                         sizeof(CPP_TYPE));                                 \
+                  , /* Column */                                            \
+                  memcpy(BOOST_PP_CAT(this->metadata().addressOf_, NAME)(), \
+                         BOOST_PP_CAT(view.metadata().addressOf_, NAME)(),  \
+                         view.metadata().size() * sizeof(CPP_TYPE));        \
+                  , /* Eigen column */                                      \
+                  memcpy(BOOST_PP_CAT(this->metadata().addressOf_, NAME)(), \
+                         BOOST_PP_CAT(view.metadata().addressOf_, NAME)(),  \
+                         BOOST_PP_CAT(NAME, ElementsWithPadding_) * sizeof(CPP_TYPE::Scalar));)
+// clang-format on
+
+#define _COPY_VIEW_COLUMNS(R, DATA, TYPE_NAME)                                              \
+  BOOST_PP_IF(BOOST_PP_GREATER(BOOST_PP_TUPLE_ELEM(0, TYPE_NAME), _VALUE_LAST_COLUMN_TYPE), \
+              BOOST_PP_EMPTY(),                                                             \
+              BOOST_PP_EXPAND(_COPY_VIEW_COLUMNS_IMPL TYPE_NAME))
+
 // -------- MACROS FOR GENERATING SOA VIEWS --------
 
 /**
@@ -391,11 +558,10 @@ _SWITCH_ON_TYPE(VALUE_TYPE,                                                     
 // or
 //   ParametersTypeOf_ ## LOCAL_NAME :: ConstType   (for a ConstView)
 // or empty, if no conversion is necessary.
-#define _DECLARE_VIEW_MEMBER_TYPE_ALIAS(R, DATA, TYPE_NAME)                         \
-  BOOST_PP_IF(                                                                      \
-      BOOST_PP_GREATER(BOOST_PP_TUPLE_ELEM(0, TYPE_NAME), _VALUE_LAST_COLUMN_TYPE), \
-      BOOST_PP_EMPTY(),                                                             \
-      BOOST_PP_EXPAND(_DECLARE_VIEW_MEMBER_TYPE_ALIAS_IMPL BOOST_PP_TUPLE_PUSH_BACK(TYPE_NAME, DATA)))
+#define _DECLARE_VIEW_MEMBER_TYPE_ALIAS(R, DATA, TYPE_NAME)                                 \
+  BOOST_PP_IF(BOOST_PP_GREATER(BOOST_PP_TUPLE_ELEM(0, TYPE_NAME), _VALUE_LAST_COLUMN_TYPE), \
+              BOOST_PP_EMPTY(),                                                             \
+              BOOST_PP_EXPAND(_DECLARE_VIEW_MEMBER_TYPE_ALIAS_IMPL BOOST_PP_TUPLE_PUSH_BACK(TYPE_NAME, DATA)))
 
 /**
  * Member type const pointers for referencing by name
@@ -424,9 +590,9 @@ _SWITCH_ON_TYPE(VALUE_TYPE,                                                     
 /**
  * Generator of accessors for (const) view Metarecords subclass.
  */
-#define _CONST_ACCESSORS_STRUCT_MEMBERS_IMPL(VALUE_TYPE, CPP_TYPE, NAME, ARGS)                           \
+#define _CONST_ACCESSORS_STRUCT_MEMBERS_IMPL(VALUE_TYPE, CPP_TYPE, NAME, ARGS)                        \
   mudock::soa::ConstTuple<typename Metadata::BOOST_PP_CAT(ParametersTypeOf_, NAME)>::Type NAME() const { \
-    return std::make_tuple(BOOST_PP_CAT(NAME, _), parent_.elements_);                                    \
+    return std::make_tuple(BOOST_PP_CAT(NAME, _), parent_.elements_);                                 \
   }
 
 #define _CONST_ACCESSORS_STRUCT_MEMBERS(R, DATA, TYPE_NAME)                                 \
@@ -510,7 +676,29 @@ _SWITCH_ON_TYPE(VALUE_TYPE,                                                     
                                              "In constructor by column: misaligned column: " #NAME);                   \
           return std::get<0>(NAME);                                                                                    \
             }();                                                                                                       \
-        )
+        ,                                                                                                              \
+      /* Eigen column */                                                                                               \
+        if (not readyToSet) {                                                                                          \
+          elements_ = std::get<1>(NAME);                                                                               \
+          readyToSet = true;                                                                                           \
+        }                                                                                                              \
+        BOOST_PP_CAT(NAME, Parameters_) = [&]() -> auto {                                                              \
+          if (mudock::soa::alignSize(elements_ * sizeof(CPP_TYPE::Scalar), alignment)                                     \
+                    / sizeof(CPP_TYPE::Scalar) != std::get<0>(NAME).stride_) {                                         \
+            mudock::soa::detail::throwRuntimeError(                                                                       \
+              "In constructor by column pointers: stride not equal between eigen columns: "                            \
+              BOOST_PP_STRINGIZE(NAME));                                                                               \
+          }                                                                                                            \
+          if (elements_ != std::get<1>(NAME))                                                                          \
+          mudock::soa::detail::throwRuntimeError(                                                                         \
+            "In constructor by column pointers: number of elements not equal for every column: "                       \
+            BOOST_PP_STRINGIZE(NAME));                                                                                 \
+          if constexpr (alignmentEnforcement == AlignmentEnforcement::enforced)                                        \
+            mudock::soa::detail::checkAlignment(std::get<0>(NAME).data(), alignment,                                      \
+                                             "In constructor by column: misaligned column: " #NAME);                   \
+          return std::get<0>(NAME);                                                                                    \
+          }();                                                                                                         \
+  )
 // clang-format on
 
 #define _INITIALIZE_CONST_VIEW_PARAMETERS_AND_SIZE(R, DATA, TYPE_NAME)                      \
@@ -533,8 +721,7 @@ _SWITCH_ON_TYPE(VALUE_TYPE,                                                     
  * Generator of parameters for (const) element subclass (expanded comma separated).
  */
 #define _DECLARE_CONST_VIEW_ELEMENT_VALUE_ARG_IMPL(VALUE_TYPE, CPP_TYPE, NAME, ARGS) \
-  _APPLY_FOR_NON_SCALAR(VALUE_TYPE,                                                  \
-                        (const typename BOOST_PP_CAT(Metadata::ParametersTypeOf_, NAME)::ConstType NAME))
+  _APPLY_FOR_NON_SCALAR(VALUE_TYPE, (const typename BOOST_PP_CAT(Metadata::ParametersTypeOf_, NAME)::ConstType NAME))
 
 #define _DECLARE_CONST_VIEW_ELEMENT_VALUE_ARG(R, DATA, TYPE_NAME)                           \
   BOOST_PP_IF(BOOST_PP_GREATER(BOOST_PP_TUPLE_ELEM(0, TYPE_NAME), _VALUE_LAST_COLUMN_TYPE), \
@@ -548,11 +735,10 @@ _SWITCH_ON_TYPE(VALUE_TYPE,                                                     
   _APPLY_FOR_NON_SCALAR(VALUE_TYPE, (BOOST_PP_CAT(NAME, _)(DATA, NAME)))
 
 /* declare AoS-like element value args for contructor; these should expand,for columns only */
-#define _DECLARE_VIEW_CONST_ELEM_MEMBER_INIT(R, DATA, TYPE_NAME)                    \
-  BOOST_PP_IF(                                                                      \
-      BOOST_PP_GREATER(BOOST_PP_TUPLE_ELEM(0, TYPE_NAME), _VALUE_LAST_COLUMN_TYPE), \
-      BOOST_PP_EMPTY(),                                                             \
-      BOOST_PP_EXPAND(_DECLARE_VIEW_CONST_ELEM_MEMBER_INIT_IMPL BOOST_PP_TUPLE_PUSH_BACK(TYPE_NAME, DATA)))
+#define _DECLARE_VIEW_CONST_ELEM_MEMBER_INIT(R, DATA, TYPE_NAME)                            \
+  BOOST_PP_IF(BOOST_PP_GREATER(BOOST_PP_TUPLE_ELEM(0, TYPE_NAME), _VALUE_LAST_COLUMN_TYPE), \
+              BOOST_PP_EMPTY(),                                                             \
+              BOOST_PP_EXPAND(_DECLARE_VIEW_CONST_ELEM_MEMBER_INIT_IMPL BOOST_PP_TUPLE_PUSH_BACK(TYPE_NAME, DATA)))
 
 /**
  * Declaration of the members accessors of the const element subclass
@@ -667,7 +853,42 @@ _SWITCH_ON_TYPE(VALUE_TYPE,                                                     
                 template RestrictQualifier<restrictQualify>(BOOST_PP_CAT(NAME, Parameters_),                         \
                     elements_)(_soa_impl_index.value_);                                                              \
   }                                                                                                                  \
-  )
+  ,                                                                                                                  \
+  /* Eigen column */                                                                                                 \
+  SOA_HOST_DEVICE SOA_INLINE                                                                                         \
+  typename mudock::soa::SoAAccessors<typename BOOST_PP_CAT(Metadata::TypeOf_, NAME)>::                                  \
+        template ColumnType<BOOST_PP_CAT(Metadata::ColumnTypeOf_, NAME)>::template AccessType<                       \
+            mudock::soa::SoAAccessType::constAccess>::template Alignment<conditionalAlignment>::                        \
+                 template RestrictQualifier<restrictQualify>::NoParamReturnType                                      \
+  NAME() const {                                                                                                     \
+    return typename mudock::soa::SoAAccessors<typename BOOST_PP_CAT(Metadata::TypeOf_, NAME)>::                         \
+        template ColumnType<BOOST_PP_CAT(Metadata::ColumnTypeOf_, NAME)>::template AccessType<                       \
+            mudock::soa::SoAAccessType::constAccess>::template Alignment<conditionalAlignment>::                        \
+                template RestrictQualifier<restrictQualify>(BOOST_PP_CAT(NAME, Parameters_),                         \
+                        mudock::soa::alignSize(elements_ * sizeof(CPP_TYPE::Scalar), alignment) /                       \
+                            sizeof(CPP_TYPE::Scalar) * CPP_TYPE::RowsAtCompileTime *                                 \
+                                CPP_TYPE::ColsAtCompileTime)();                                                      \
+  }                                                                                                                  \
+  SOA_HOST_DEVICE SOA_INLINE                                                                                         \
+  typename mudock::soa::SoAAccessors<typename BOOST_PP_CAT(Metadata::TypeOf_, NAME)>::                                  \
+        template ColumnType<BOOST_PP_CAT(Metadata::ColumnTypeOf_, NAME)>::template AccessType<                       \
+            mudock::soa::SoAAccessType::constAccess>::template Alignment<conditionalAlignment>::                        \
+                 template RestrictQualifier<restrictQualify>::ParamReturnType                                        \
+  NAME(mudock::soa::detail::IndexWithSourceLocation<rangeChecking> _soa_impl_index) const {                             \
+    if constexpr (rangeChecking != mudock::soa::RangeChecking::disabled) {                                              \
+      if (_soa_impl_index.value_ >= elements_ or _soa_impl_index.value_ < 0)                                         \
+        SOA_THROW_OUT_OF_RANGE("Out of range index in mutable " #NAME "(size_type index)",                           \
+          _soa_impl_index, elements_)                                                                                \
+    }                                                                                                                \
+    return typename mudock::soa::SoAAccessors<typename BOOST_PP_CAT(Metadata::TypeOf_, NAME)>::                         \
+        template ColumnType<BOOST_PP_CAT(Metadata::ColumnTypeOf_, NAME)>::template AccessType<                       \
+            mudock::soa::SoAAccessType::constAccess>::template Alignment<conditionalAlignment>::                        \
+                template RestrictQualifier<restrictQualify>(BOOST_PP_CAT(NAME, Parameters_),                         \
+                        mudock::soa::alignSize(elements_ * sizeof(CPP_TYPE::Scalar), alignment) /                       \
+                            sizeof(CPP_TYPE::Scalar) * CPP_TYPE::RowsAtCompileTime *                                 \
+                                CPP_TYPE::ColsAtCompileTime)(_soa_impl_index.value_);                                \
+  }                                                                                                                  \
+)
 // clang-format on
 
 #define _DECLARE_VIEW_SOA_CONST_ACCESSOR(R, DATA, TYPE_NAME)                                \
@@ -704,9 +925,9 @@ _SWITCH_ON_TYPE(VALUE_TYPE,                                                     
 /**
  * Generator of accessors for (const) view Metarecords subclass.
  */
-#define _ACCESSORS_STRUCT_MEMBERS_IMPL(VALUE_TYPE, CPP_TYPE, NAME, ARGS)                            \
+#define _ACCESSORS_STRUCT_MEMBERS_IMPL(VALUE_TYPE, CPP_TYPE, NAME, ARGS)                         \
   mudock::soa::Tuple<typename Metadata::BOOST_PP_CAT(ParametersTypeOf_, NAME)>::Type NAME() const { \
-    return std::make_tuple(BOOST_PP_CAT(NAME, _), parent_.elements_);                               \
+    return std::make_tuple(BOOST_PP_CAT(NAME, _), parent_.elements_);                            \
   }
 
 #define _ACCESSORS_STRUCT_MEMBERS(R, DATA, TYPE_NAME)                                       \
@@ -780,7 +1001,29 @@ _SWITCH_ON_TYPE(VALUE_TYPE,                                                     
                                            "In constructor by column: misaligned column: " #NAME);                   \
         return std::get<0>(NAME);                                                                                    \
           }();                                                                                                       \
-      )
+      ,                                                                                                              \
+    /* Eigen column */                                                                                               \
+      if (not readyToSet) {                                                                                          \
+        base_type::elements_ = std::get<1>(NAME);                                                                    \
+        readyToSet = true;                                                                                           \
+      }                                                                                                              \
+      base_type::BOOST_PP_CAT(NAME, Parameters_) = [&]() -> auto {                                                   \
+        if (mudock::soa::alignSize(base_type::elements_ * sizeof(CPP_TYPE::Scalar), alignment)                          \
+                  / sizeof(CPP_TYPE::Scalar) != std::get<0>(NAME).stride_) {                                         \
+          mudock::soa::detail::throwRuntimeError(                                                                       \
+            "In constructor by column pointers: stride not equal between eigen columns: "                            \
+            BOOST_PP_STRINGIZE(NAME));                                                                               \
+        }                                                                                                            \
+        if (base_type::elements_ != std::get<1>(NAME))                                                               \
+        mudock::soa::detail::throwRuntimeError(                                                                         \
+          "In constructor by column pointers: number of elements not equal for every column: "                       \
+          BOOST_PP_STRINGIZE(NAME));                                                                                 \
+        if constexpr (alignmentEnforcement == AlignmentEnforcement::enforced)                                        \
+          mudock::soa::detail::checkAlignment(std::get<0>(NAME).data(), alignment,                                      \
+                                           "In constructor by column: misaligned column: " #NAME);                   \
+        return std::get<0>(NAME);                                                                                    \
+        }();                                                                                                         \
+  )
 // clang-format on
 
 #define _INITIALIZE_VIEW_PARAMETERS_AND_SIZE(R, DATA, TYPE_NAME)                            \
@@ -811,8 +1054,7 @@ _SWITCH_ON_TYPE(VALUE_TYPE,                                                     
               BOOST_PP_EMPTY(),                                                             \
               BOOST_PP_EXPAND(_INITIALIZE_COLUMNS_IMPL TYPE_NAME))
 
-#define _INITIALIZE_CONST_COLUMNS_IMPL(VALUE_TYPE, CPP_TYPE, NAME, ARGS) \
-  (BOOST_PP_CAT(NAME, Parameters_){NAME})
+#define _INITIALIZE_CONST_COLUMNS_IMPL(VALUE_TYPE, CPP_TYPE, NAME, ARGS) (BOOST_PP_CAT(NAME, Parameters_){NAME})
 
 #define _INITIALIZE_CONST_COLUMNS(R, DATA, TYPE_NAME)                                       \
   BOOST_PP_IF(BOOST_PP_GREATER(BOOST_PP_TUPLE_ELEM(0, TYPE_NAME), _VALUE_LAST_COLUMN_TYPE), \
@@ -836,11 +1078,10 @@ _SWITCH_ON_TYPE(VALUE_TYPE,                                                     
 #define _DECLARE_VIEW_ELEM_MEMBER_INIT_IMPL(VALUE_TYPE, CPP_TYPE, NAME, ARGS, DATA) \
   _APPLY_FOR_NON_SCALAR(VALUE_TYPE, (NAME(DATA, NAME)))
 
-#define _DECLARE_VIEW_ELEM_MEMBER_INIT(R, DATA, TYPE_NAME)                          \
-  BOOST_PP_IF(                                                                      \
-      BOOST_PP_GREATER(BOOST_PP_TUPLE_ELEM(0, TYPE_NAME), _VALUE_LAST_COLUMN_TYPE), \
-      BOOST_PP_EMPTY(),                                                             \
-      BOOST_PP_EXPAND(_DECLARE_VIEW_ELEM_MEMBER_INIT_IMPL BOOST_PP_TUPLE_PUSH_BACK(TYPE_NAME, DATA)))
+#define _DECLARE_VIEW_ELEM_MEMBER_INIT(R, DATA, TYPE_NAME)                                  \
+  BOOST_PP_IF(BOOST_PP_GREATER(BOOST_PP_TUPLE_ELEM(0, TYPE_NAME), _VALUE_LAST_COLUMN_TYPE), \
+              BOOST_PP_EMPTY(),                                                             \
+              BOOST_PP_EXPAND(_DECLARE_VIEW_ELEM_MEMBER_INIT_IMPL BOOST_PP_TUPLE_PUSH_BACK(TYPE_NAME, DATA)))
 
 /**
  * Generator of the member-by-member copy operator of the element subclass.
@@ -890,9 +1131,8 @@ _SWITCH_ON_TYPE(VALUE_TYPE,                                                     
  * non-const arguments.
  */
 #define _DECLARE_VIEW_ELEMENT_CONSTR_CALL_IMPL(VALUE_TYPE, CPP_TYPE, NAME, ARGS) \
-  _APPLY_FOR_NON_SCALAR(                                                         \
-      VALUE_TYPE,                                                                \
-      (mudock::soa::const_cast_SoAParametersImpl(base_type::BOOST_PP_CAT(NAME, Parameters_))))
+  _APPLY_FOR_NON_SCALAR(VALUE_TYPE,                                              \
+                        (mudock::soa::const_cast_SoAParametersImpl(base_type::BOOST_PP_CAT(NAME, Parameters_))))
 
 #define _DECLARE_VIEW_ELEMENT_CONSTR_CALL(R, DATA, TYPE_NAME)                               \
   BOOST_PP_IF(BOOST_PP_GREATER(BOOST_PP_TUPLE_ELEM(0, TYPE_NAME), _VALUE_LAST_COLUMN_TYPE), \
@@ -965,7 +1205,44 @@ _SWITCH_ON_TYPE(VALUE_TYPE,                                                     
                 template RestrictQualifier<restrictQualify>(mudock::soa::const_cast_SoAParametersImpl(                  \
                     base_type:: BOOST_PP_CAT(NAME, Parameters_)), base_type::elements_)(_soa_impl_index.value_);     \
   }                                                                                                                  \
-  )
+  ,                                                                                                                  \
+  /* Eigen column */                                                                                                 \
+  SOA_HOST_DEVICE SOA_INLINE                                                                                         \
+  typename mudock::soa::SoAAccessors<typename BOOST_PP_CAT(Metadata::TypeOf_, NAME)>::                                  \
+        template ColumnType<BOOST_PP_CAT(Metadata::ColumnTypeOf_, NAME)>::template AccessType<                       \
+            mudock::soa::SoAAccessType::mutableAccess>::template Alignment<conditionalAlignment>::                      \
+                 template RestrictQualifier<restrictQualify>::NoParamReturnType                                      \
+  NAME() {                                                                                                           \
+    return typename mudock::soa::SoAAccessors<typename BOOST_PP_CAT(Metadata::TypeOf_, NAME)>::                         \
+        template ColumnType<BOOST_PP_CAT(Metadata::ColumnTypeOf_, NAME)>::template AccessType<                       \
+            mudock::soa::SoAAccessType::mutableAccess>::template Alignment<conditionalAlignment>::                      \
+                template RestrictQualifier<restrictQualify>(mudock::soa::const_cast_SoAParametersImpl(                  \
+                    base_type:: BOOST_PP_CAT(NAME, Parameters_)),                                                    \
+                        mudock::soa::alignSize(base_type::elements_ * sizeof(CPP_TYPE::Scalar), alignment) /            \
+                            sizeof(CPP_TYPE::Scalar) * CPP_TYPE::RowsAtCompileTime *                                 \
+                                CPP_TYPE::ColsAtCompileTime)();                                                      \
+  }                                                                                                                  \
+  SOA_HOST_DEVICE SOA_INLINE                                                                                         \
+  typename mudock::soa::SoAAccessors<typename BOOST_PP_CAT(Metadata::TypeOf_, NAME)>::                                  \
+        template ColumnType<BOOST_PP_CAT(Metadata::ColumnTypeOf_, NAME)>::template AccessType<                       \
+            mudock::soa::SoAAccessType::mutableAccess>::template Alignment<conditionalAlignment>::                      \
+                 template RestrictQualifier<restrictQualify>::ParamReturnType                                        \
+  NAME(mudock::soa::detail::IndexWithSourceLocation<rangeChecking> _soa_impl_index) {                                   \
+    if constexpr (rangeChecking != mudock::soa::RangeChecking::disabled) {                                              \
+      if (_soa_impl_index.value_ >= base_type::elements_ or _soa_impl_index.value_ < 0)                              \
+        SOA_THROW_OUT_OF_RANGE("Out of range index in mutable " #NAME "(size_type index)",                           \
+          _soa_impl_index, base_type::elements_)                                                                     \
+    }                                                                                                                \
+    return typename mudock::soa::SoAAccessors<typename BOOST_PP_CAT(Metadata::TypeOf_, NAME)>::                         \
+        template ColumnType<BOOST_PP_CAT(Metadata::ColumnTypeOf_, NAME)>::template AccessType<                       \
+            mudock::soa::SoAAccessType::mutableAccess>::template Alignment<conditionalAlignment>::                      \
+                template RestrictQualifier<restrictQualify>(mudock::soa::const_cast_SoAParametersImpl(                  \
+                    base_type:: BOOST_PP_CAT(NAME, Parameters_)),                                                    \
+                        mudock::soa::alignSize(base_type::elements_ * sizeof(CPP_TYPE::Scalar), alignment) /            \
+                            sizeof(CPP_TYPE::Scalar) * CPP_TYPE::RowsAtCompileTime *                                 \
+                                CPP_TYPE::ColsAtCompileTime)(_soa_impl_index.value_);                                \
+  }                                                                                                                  \
+)
 // clang-format on
 
 #define _DECLARE_VIEW_SOA_ACCESSOR(R, DATA, TYPE_NAME)                                      \
@@ -1008,6 +1285,19 @@ _SWITCH_ON_TYPE(VALUE_TYPE,                                                     
             bool RESTRICT_QUALIFY = mudock::soa::RestrictQualify::Default,                                                \
             mudock::soa::RangeChecking::Mode RANGE_CHECKING = mudock::soa::RangeChecking::Default>                           \
     struct ViewTemplateFreeParams;                                                                                     \
+                                                                                                                       \
+    /* dump the SoA internal structure */                                                                              \
+    SOA_HOST_ONLY                                                                                                      \
+    void soaToStreamInternal(std::ostream & _soa_impl_os) const {                                                      \
+      _soa_impl_os << #CLASS "(" << elements_ << " elements, byte alignement= " << alignment << ", @"<< mem_ <<"): "   \
+         << std::endl;                                                                                                 \
+      _soa_impl_os << "  sizeof(" #CLASS "): " << sizeof(CLASS) << std::endl;                                          \
+      byte_size_type _soa_impl_offset = 0;                                                                             \
+      _ITERATE_ON_ALL(_DECLARE_SOA_STREAM_INFO, ~, __VA_ARGS__)                                                        \
+      _soa_impl_os << "Final offset = " << _soa_impl_offset << " computeDataSize(...): " << computeDataSize(elements_) \
+              << std::endl;                                                                                            \
+      _soa_impl_os << std::endl;                                                                                       \
+    }                                                                                                                  \
                                                                                                                        \
     /* Helper function used by caller to externally allocate the storage */                                            \
     static constexpr byte_size_type computeDataSize(size_type elements) {                                              \
@@ -1195,6 +1485,7 @@ _SWITCH_ON_TYPE(VALUE_TYPE,                                                     
            _APPEND_LIST_INIT(_ITERATE_ON_ALL(_DECLARE_VIEW_CONST_ELEM_MEMBER_INIT, _soa_impl_index, __VA_ARGS__)) {}   \
         _ITERATE_ON_ALL(_DECLARE_VIEW_CONST_ELEMENT_ACCESSOR, ~, __VA_ARGS__)                                          \
                                                                                                                        \
+        ENUM_IF_VALID(_ITERATE_ON_ALL(GENERATE_CONST_METHODS, ~, __VA_ARGS__))                                         \
                                                                                                                        \
         private:                                                                                                       \
         _ITERATE_ON_ALL(_DECLARE_VIEW_CONST_ELEMENT_VALUE_MEMBER, ~, __VA_ARGS__)                                      \
@@ -1214,6 +1505,11 @@ _SWITCH_ON_TYPE(VALUE_TYPE,                                                     
                                                                                                                        \
         /* const accessors */                                                                                          \
         _ITERATE_ON_ALL(_DECLARE_VIEW_SOA_CONST_ACCESSOR, ~, __VA_ARGS__)                                              \
+        ENUM_IF_VALID(_ITERATE_ON_ALL(GENERATE_CONST_VIEW_METHODS, ~, __VA_ARGS__))                                    \
+                                                                                                                       \
+        /* dump the SoA internal structure */                                                                          \
+        template <typename T>                                                                                          \
+        SOA_HOST_ONLY friend void dump();                                                                              \
                                                                                                                        \
         private:                                                                                                       \
           size_type elements_ = 0;                                                                                     \
@@ -1378,6 +1674,8 @@ _SWITCH_ON_TYPE(VALUE_TYPE,                                                     
           return *this;                                                                                                \
         }                                                                                                              \
                                                                                                                        \
+        ENUM_IF_VALID(_ITERATE_ON_ALL(GENERATE_METHODS, ~, __VA_ARGS__))                                               \
+        ENUM_IF_VALID(_ITERATE_ON_ALL(GENERATE_CONST_METHODS, ~, __VA_ARGS__))                                         \
                                                                                                                        \
         _ITERATE_ON_ALL(_DECLARE_VIEW_ELEMENT_VALUE_MEMBER, ~, __VA_ARGS__)                                            \
       };                                                                                                               \
@@ -1398,7 +1696,11 @@ _SWITCH_ON_TYPE(VALUE_TYPE,                                                     
                                                                                                                        \
       /* non-const accessors */                                                                                        \
       _ITERATE_ON_ALL(_DECLARE_VIEW_SOA_ACCESSOR, ~, __VA_ARGS__)                                                      \
+      ENUM_IF_VALID(_ITERATE_ON_ALL(GENERATE_VIEW_METHODS, ~, __VA_ARGS__))                                            \
                                                                                                                        \
+      /* dump the SoA internal structure */                                                                            \
+      template <typename T>                                                                                            \
+      SOA_HOST_ONLY friend void dump();                                                                                \
     };                                                                                                                 \
                                                                                                                        \
     template <bool RESTRICT_QUALIFY, mudock::soa::RangeChecking::Mode RANGE_CHECKING>                                     \
@@ -1445,7 +1747,7 @@ _SWITCH_ON_TYPE(VALUE_TYPE,                                                     
           byteSize_(0),                                                                                                \
           _ITERATE_ON_ALL_COMMA(_DECLARE_MEMBER_TRIVIAL_CONSTRUCTION, ~, __VA_ARGS__) {}                               \
                                                                                                                        \
-    /* Constructor relying on user provided storage (implementation) */                      \
+    /* Constructor relying on user provided storage (implementation shared with ROOT streamer) */                      \
     SOA_HOST_ONLY CLASS(std::byte* mem, size_type elements) : mem_(mem), elements_(elements), byteSize_(0) {           \
       organizeColumnsFromBuffer();                                                                                     \
     }                                                                                                                  \
@@ -1473,9 +1775,35 @@ _SWITCH_ON_TYPE(VALUE_TYPE,                                                     
         view.metadata().size(), _ITERATE_ON_ALL_COMMA(_DECLARE_CONST_CAST_COLUMNS, ~, __VA_ARGS__)};                   \
     }                                                                                                                  \
                                                                                                                        \
+    /*                                                                                                                 \
+     * Method for copying the data from a generic View to a memory blob.                                               \
+     * Host-only data can be handled by this method.                                                                   \
+     */                                                                                                                \
+    SOA_HOST_ONLY void deepCopy(ConstView const& view) {                                                               \
+      if (elements_ < view.metadata().size())                                                                          \
+        mudock::soa::detail::throwRuntimeError(                                                                           \
+            "In "#CLASS"::deepCopy method: number of elements mismatch ");                                             \
+      _ITERATE_ON_ALL(_COPY_VIEW_COLUMNS, ~, __VA_ARGS__)                                                              \
+    }                                                                                                                  \
+                                                                                                                       \
+    /* ROOT read streamer */                                                                                           \
+    template <typename T>                                                                                              \
+    void ROOTReadStreamer(T & onfile) {                                                                                \
+      _ITERATE_ON_ALL(_STREAMER_READ_SOA_DATA_MEMBER, ~, __VA_ARGS__)                                                  \
+    }                                                                                                                  \
+                                                                                                                       \
+    /* ROOT allocation cleanup */                                                                                      \
+    void ROOTStreamerCleaner() {                                                                                       \
+      /* This function should only be called from the PortableCollection ROOT streamer */                              \
+      _ITERATE_ON_ALL(_ROOT_FREE_SOA_COLUMN_OR_SCALAR, ~, __VA_ARGS__)                                                 \
+    }                                                                                                                  \
+                                                                                                                       \
+    /* Dump the SoA internal structure */                                                                              \
+    template <typename T>                                                                                              \
+    SOA_HOST_ONLY friend void dump();                                                                                  \
                                                                                                                        \
   private:                                                                                                             \
-    /* Helper method for the user provided storage constructor */                                    \
+    /* Helper method for the user provided storage constructor and ROOT streamer */                                    \
     void organizeColumnsFromBuffer() {                                                                                 \
       if constexpr (alignmentEnforcement == mudock::soa::AlignmentEnforcement::enforced)                                  \
         mudock::soa::detail::checkAlignment(mem_, alignment, "In " #CLASS "::" #CLASS ": misaligned buffer");             \
@@ -1486,6 +1814,26 @@ _SWITCH_ON_TYPE(VALUE_TYPE,                                                     
       if (mem_ + byteSize_ != _soa_impl_curMem)                                                                        \
         mudock::soa::detail::throwRuntimeError("In " #CLASS "::" #CLASS ": unexpected end pointer.");                     \
     }                                                                                                                  \
+                                                                                                                       \
+    /* Helper function to compute the total number of methods */                                                       \
+    static constexpr std::pair<size_type, size_type> computeMethodsNumber() {                                          \
+      size_type _soa_methods_count = 0;                                                                                \
+      size_type _soa_const_methods_count = 0;                                                                          \
+                                                                                                                       \
+      _ITERATE_ON_ALL(_COUNT_SOA_METHODS, _soa_methods_count, __VA_ARGS__)                                             \
+      _ITERATE_ON_ALL(_COUNT_SOA_CONST_METHODS, _soa_const_methods_count, __VA_ARGS__)                                 \
+                                                                                                                       \
+      return {_soa_methods_count, _soa_const_methods_count};                                                           \
+    }                                                                                                                  \
+                                                                                                                       \
+    /* compile-time error launched if more than one macro for methods is declared */                                   \
+    static_assert(computeMethodsNumber().first <= 1,                                                                   \
+                  "There can be at most one SOA_ELEMENT_METHODS macro."                                                \
+                  "Please declare all your methods inside the same macro.");                                           \
+                                                                                                                       \
+    static_assert(computeMethodsNumber().second <= 1,                                                                  \
+                  "There can be at most one SOA_CONST_ELEMENT_METHODS macro."                                          \
+                  "Please declare all your methods inside the same macro.");                                           \
                                                                                                                        \
     /* Data members */                                                                                                 \
     std::byte* mem_;                                                                                                   \
