@@ -6,6 +6,7 @@
 
 #include <concepts>
 #include <memory>
+#include <utility>
 #include <mudock/chem/geom_ligand.hpp>
 #include <mudock/compute/batch_multiple.hpp>
 #include <mudock/compute/queue.hpp>
@@ -119,8 +120,7 @@ namespace mudock {
           static_cast<std::size_t>(batch_ligands) * static_cast<std::size_t>(chromsomes_per_ligand);
       (void) expected_chromosomes;
       auto host_view = this->data->host_view();
-      assert(host_view.genetic().metadata().size() ==
-                 expected_chromosomes &&
+      assert(std::cmp_equal(host_view.genetic().metadata().size(), expected_chromosomes) &&
              "Chromosomes buffer not allocated before geom transform construction");
 
       auto geometry_host_view = host_view.geometry();

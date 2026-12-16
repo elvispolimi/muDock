@@ -3,6 +3,7 @@
 #include <array>
 #include <cstddef>
 #include <cstring>
+#include <utility>
 #include <mudock/batch.hpp>
 #include <mudock/chem/autodock_grid_types.hpp>
 #include <mudock/chem/autodock_ligand.hpp>
@@ -141,8 +142,8 @@ namespace mudock {
       const auto expected_data_elements =
           static_cast<std::size_t>(scores_per_ligand) * static_cast<std::size_t>(tot_atoms_in_batch);
       (void) expected_data_elements;
-      assert(this->data->host_view().scoring_coordinates().metadata().size() ==
-                 expected_data_elements &&
+      assert(std::cmp_equal(this->data->host_view().scoring_coordinates().metadata().size(),
+                            expected_data_elements) &&
              "Number of scores per ligand does not match the allocated coordinates space");
     }
 
