@@ -31,20 +31,21 @@ namespace mudock {
   template<typename queue_t,
            typename scoring_t,
            typename geometry_t,
-           typename layout_set>
+           typename buffer_type,
+           bool LoadCommonData = true>
     requires std::derived_from<queue_t, queue> &&
-             std::derived_from<typename scoring_t::template stage<queue_t, layout_set>,
-                               scoring<queue_t, layout_set>>
-  struct genetic: public docking<queue_t, layout_set> {
+             std::derived_from<typename scoring_t::template stage<buffer_type>,
+                               scoring<buffer_type>>
+  struct genetic: public docking<buffer_type, LoadCommonData> {
     static constexpr const char stage_name[] = "GENETIC";
-    using scoring_stage = typename scoring_t::template stage<queue_t, layout_set>;
-    using geometry_stage = typename geometry_t::template stage<queue_t, layout_set>;
+    using scoring_stage = typename scoring_t::template stage<buffer_type, false>;
+    using geometry_stage = typename geometry_t::template stage<buffer_type, false>;
 
-    genetic(std::shared_ptr<soa_buffer<layout_set, queue_t>> _data,
+    genetic(std::shared_ptr<buffer_type> _data,
             dynamic_molecule& protein,
-            typename scoring_t::template stage<queue_t, layout_set> _scoring,
+            scoring_stage _scoring,
         ligand_placement _placement = {})
-      : docking<queue_t, layout_set>(_data),
+      : docking<buffer_type, LoadCommonData>(_data),
           score_stage(std::move(_scoring)),
           geom_trans(_data, protein, _placement) {};
     void prepare(batch<static_molecule>& batch) {
@@ -54,7 +55,8 @@ namespace mudock {
       batch_ligands               = batch.num_ligands;
       batch_atoms                 = batch.batch_max_atoms;
       num_generations             = static_cast<int>(configuration.num_generations);
-      this->data->bind_batch(batch);
+      if constexpr (LoadCommonData)
+        this->data->bind_batch(batch);
 
       const auto seed =
           configuration.seed.has_value()
@@ -62,7 +64,10 @@ namespace mudock {
               : static_cast<size_t>(std::chrono::high_resolution_clock::now().time_since_epoch().count());
       random_seed = seed;
 
+      // The composite stage owns bind, common inputs, and the final device copy.
       geom_trans.prepare(batch);
+      if constexpr (LoadCommonData)
+        mudock::load_common_data(batch, this->data->host_view());
       score_stage.prepare(batch);
 
       auto batch_view = this->data->device_view().batch_info();
@@ -85,8 +90,10 @@ namespace mudock {
           best_view.scores().data(),
           best_view.chromosomes().data(),
           this->data->get_queue());
-      this->data->copy_host2device();
-      trace_event("input_copies_submitted");
+      if constexpr (LoadCommonData) {
+        this->data->copy_host2device();
+        trace_event("input_copies_submitted");
+      }
     };
     void operator()() {
       auto genetic_view = this->data->device_view().genetic();

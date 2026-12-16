@@ -3,6 +3,7 @@
 #include <mudock/cpp_implementation/chromosome.hpp>
 #include <mudock/data_formats/batch_soa.hpp>
 #include <mudock/data_formats/coordinates_soa.hpp>
+#include <mudock/data_formats/geometric_soa.hpp>
 #include <mudock/soa_template/soa_blocks.hpp>
 #include <mudock/soa_template/soa_layout.hpp>
 #include <mudock/type_alias.hpp>
@@ -39,5 +40,17 @@ namespace mudock {
       SOA_BLOCK(batch_info, BatchInfo<>),
       SOA_BLOCK(scores, Scores<>),
       SOA_BLOCK(scoring_data, ScoringLayout))
+
+  GENERATE_SOA_BLOCKS_TEMPLATE(
+      GeometricPipelineData,
+      (typename CoordinatesLayout,
+       typename BatchInfoLayout,
+       typename GeneticLayout,
+       typename GeometryLayout),
+      SOA_BLOCK(coordinates, CoordinatesLayout),
+      SOA_BLOCK(scoring_coordinates, CoordinatesLayout),
+      SOA_BLOCK(batch_info, BatchInfoLayout),
+      SOA_BLOCK(genetic, GeneticLayout),
+      SOA_BLOCK(geometry, GeometryLayout))
 
 }

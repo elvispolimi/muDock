@@ -13,6 +13,18 @@
 
 namespace mudock {
 
+  namespace detail {
+    template<typename SoA, typename = void>
+    struct soa_size_array {
+      using type = typename SoA::size_type;
+    };
+
+    template<typename SoA>
+    struct soa_size_array<SoA, std::void_t<decltype(SoA::blocksNumber)>> {
+      using type = std::array<typename SoA::size_type, SoA::blocksNumber>;
+    };
+  }  // namespace detail
+
   // Owns the host allocation and its layout/view.
   template<typename SoA>
   class soa_host_buffer {
@@ -96,12 +108,12 @@ namespace mudock {
     view_type view_;
   };
 
-  // Owns the device allocation and its layout/view. The queue supplies the backend operations.
+  // Owns a device allocation and its layout/view. The queue supplies backend operations.
   template<typename SoA, typename queue_type>
   class soa_device_buffer {
   public:
     using size_type = typename SoA::size_type;
-    using size_array = std::array<size_type, SoA::blocksNumber>;
+    using size_array = typename detail::soa_size_array<SoA>::type;
     using view_type = typename SoA::View;
     using size_result_type = decltype(std::declval<SoA&>().metadata().size());
 
@@ -117,7 +129,6 @@ namespace mudock {
         : queue_(std::move(other.queue_)),
           storage_(std::exchange(other.storage_, nullptr)),
           capacity_(std::exchange(other.capacity_, 0)),
-          data_(std::exchange(other.data_, nullptr)),
           soa_(std::move(other.soa_)),
           view_(std::move(other.view_)) {}
     soa_device_buffer& operator=(soa_device_buffer&& other) noexcept(false) {
@@ -126,7 +137,6 @@ namespace mudock {
         queue_ = std::move(other.queue_);
         storage_ = std::exchange(other.storage_, nullptr);
         capacity_ = std::exchange(other.capacity_, 0);
-        data_ = std::exchange(other.data_, nullptr);
         soa_ = std::move(other.soa_);
         view_ = std::move(other.view_);
       }
@@ -135,55 +145,23 @@ namespace mudock {
     ~soa_device_buffer() noexcept(false) { release(); }
 
     void reserve(const std::size_t bytes) {
-      if (!queue_->obj_required() || bytes <= capacity_)
+      if (bytes <= capacity_)
         return;
       release();
       queue_->alloc(reinterpret_cast<void**>(&storage_), bytes);
       capacity_ = bytes;
     }
 
-    void bind_or_alias(std::byte* host_data, const size_array& sizes) {
+    void bind(const size_array& sizes) {
       const auto bytes = SoA::computeDataSize(sizes);
-      if (queue_->obj_required()) {
-        if (bytes > capacity_)
-          throw std::length_error("SOA layout exceeds its reserved device capacity");
-        data_ = storage_;
-      } else {
-        // CPU queues execute directly on host memory.  The device view must
-        // alias the host allocation instead of creating a second fallback
-        // allocation and copying the complete SoA.
-        data_ = host_data;
-      }
-      soa_ = SoA(data_, sizes);
+      if (bytes > capacity_)
+        throw std::length_error("SOA layout exceeds its reserved device capacity");
+      soa_ = SoA(storage_, sizes);
       view_ = view_type{soa_};
     }
 
-    template<typename SoAHost>
-    void copy_from_host(const soa_host_buffer<SoAHost>& host) {
-      static_assert(std::is_same_v<SoAHost, SoA>);
-      if (size() != host.size())
-        throw std::invalid_argument("Host and device SOA buffers have different sizes");
-      if (queue_->obj_required())
-        queue_->copy_host2device(host.data(), data_, soa_.metadata().byteSize());
-    }
-
-    template<typename SoAHost>
-    void copy_to_host(soa_host_buffer<SoAHost>& host) const {
-      static_assert(std::is_same_v<SoAHost, SoA>);
-      if (size() != host.size())
-        throw std::invalid_argument("Host and device SOA buffers have different sizes");
-      if (queue_->obj_required())
-        queue_->copy_device2host(data_, host.data(), soa_.metadata().byteSize());
-    }
-
-    void copy_device2host(const void* device, void* host, const std::size_t bytes) const {
-      if (queue_->obj_required())
-        queue_->copy_device2host(device, host, bytes);
-      // With a host alias, source and destination are the same allocation.
-    }
-
-    [[nodiscard]] std::byte* data() { return data_; }
-    [[nodiscard]] const std::byte* data() const { return data_; }
+    [[nodiscard]] std::byte* data() { return storage_; }
+    [[nodiscard]] const std::byte* data() const { return storage_; }
     [[nodiscard]] size_result_type size() const { return soa_.metadata().size(); }
     [[nodiscard]] SoA& soa() { return soa_; }
     [[nodiscard]] const SoA& soa() const { return soa_; }
@@ -201,33 +179,25 @@ namespace mudock {
     std::shared_ptr<queue_type> queue_;
     std::byte* storage_ = nullptr;
     std::size_t capacity_ = 0;
-    std::byte* data_ = nullptr;
     SoA soa_;
     view_type view_;
   };
 
-  // Owns the queue and the host/device storage for one SOA layout.
+  // Retains the supplied queue and owns the host/device storage for one SOA layout.
   template<typename SoA, typename queue_type>
   class soa_buffer {
   public:
+    using soa_type = SoA;
     using size_type = typename SoA::size_type;
     using size_array = std::array<size_type, SoA::blocksNumber>;
     using view_type = typename SoA::View;
 
-    explicit soa_buffer(std::shared_ptr<queue_type> queue, const knobs& conf = {})
+    explicit soa_buffer(std::shared_ptr<queue_type> queue,
+                        const knobs& conf = {},
+                        const std::size_t capacity_bytes = 0)
         : configuration(conf), queue_(std::move(queue)), host_(queue_), device_(queue_) {
       if (!queue_)
         throw std::invalid_argument("A SOA buffer requires a queue");
-    }
-
-    soa_buffer(const knobs& conf,
-               const int id,
-               const device_type dev_type,
-               const std::size_t capacity_bytes = 0)
-        : configuration(conf),
-          queue_(std::make_shared<queue_type>(id, dev_type)),
-          host_(queue_),
-          device_(queue_) {
       if (capacity_bytes > 0)
         reserve(capacity_bytes);
     }
@@ -253,42 +223,49 @@ namespace mudock {
         if (capacity_is_fixed_)
           throw std::length_error("SOA batch exceeds the worker buffer capacity");
         host_.reserve(bytes);
-        device_.reserve(bytes);
+        if (queue_->obj_required())
+          device_.reserve(bytes);
         capacity_limit_ = bytes;
       }
       host_.bind(sizes);
-      device_.bind_or_alias(host_.data(), sizes);
+      if (queue_->obj_required()) {
+        device_.bind(sizes);
+        device_view_ = typename soa_device_buffer<SoA, queue_type>::view_type{device_.soa()};
+      } else {
+        device_alias_ = SoA(host_.data(), sizes);
+        device_view_ = typename soa_device_buffer<SoA, queue_type>::view_type{device_alias_};
+      }
       host_view_ = typename soa_host_buffer<SoA>::view_type{host_.soa()};
-      device_view_ = typename soa_device_buffer<SoA, queue_type>::view_type{device_.soa()};
     }
 
     void reserve(const std::size_t bytes) {
       host_.reserve(bytes);
-      device_.reserve(bytes);
+      if (queue_->obj_required())
+        device_.reserve(bytes);
       capacity_limit_ = bytes;
       capacity_is_fixed_ = true;
     }
 
     void copy_host2device() {
-      device_.copy_from_host(host_);
-      valid_ = true;
+      if (queue_->obj_required())
+        queue_->copy_host2device(host_.data(), device_.data(), device_.soa().metadata().byteSize());
     }
 
     void copy_device2host() {
-      device_.copy_to_host(host_);
-      valid_ = false;
+      if (queue_->obj_required())
+        queue_->copy_device2host(device_.data(), host_.data(), device_.soa().metadata().byteSize());
     }
 
     template<typename BlockGetter>
     void copy_device2host_block(BlockGetter getter) {
+      if (!queue_->obj_required())
+        return;
       auto host_block = getter(host_.soa());
       auto device_block = getter(device_.soa());
-      device_.copy_device2host(device_block.metadata().data(),
+      queue_->copy_device2host(device_block.metadata().data(),
                                host_block.metadata().data(),
                                device_block.metadata().byteSize());
     }
-
-    bool is_valid() const { return valid_; }
 
     [[nodiscard]] auto host_pointer() { return host_.data(); }
     [[nodiscard]] auto host_pointer() const { return host_.data(); }
@@ -305,11 +282,11 @@ namespace mudock {
     std::shared_ptr<queue_type> queue_;
     soa_host_buffer<SoA> host_;
     soa_device_buffer<SoA, queue_type> device_;
+    SoA device_alias_;
     typename soa_host_buffer<SoA>::view_type host_view_;
     typename soa_device_buffer<SoA, queue_type>::view_type device_view_;
     std::size_t capacity_limit_ = 0;
     bool capacity_is_fixed_ = false;
-    bool valid_ = false;
   };
 
 }  // namespace mudock

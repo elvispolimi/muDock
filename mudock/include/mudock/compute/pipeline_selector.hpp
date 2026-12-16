@@ -14,6 +14,10 @@ namespace mudock {
   template<search_algorithm search, scoring_function scoring>
   struct pipeline_selector;
 
+  // TODO: Wire geometric_pipeline into CLI selection before exposing it:
+  // add a search token and help text, define whether output is transformed coordinates or ADT scores,
+  // and initialize the chromosomes used by the geometric stage.
+
   template<>
   struct pipeline_selector<search_algorithm::NONE, scoring_function::ADT> {
     using type = mudock::adt_score_pipeline;

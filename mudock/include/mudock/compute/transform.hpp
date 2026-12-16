@@ -8,9 +8,9 @@
 
 namespace mudock {
 
-  template<typename queue_type, typename layout_set>
-  struct transform: public stage<queue_type, layout_set> {
-    transform(std::shared_ptr<soa_buffer<layout_set, queue_type>> _data): stage<queue_type, layout_set>(_data) {};
+  template<typename buffer_type, bool LoadCommonData = true>
+  struct transform: public stage<buffer_type, LoadCommonData> {
+    transform(std::shared_ptr<buffer_type> _data): stage<buffer_type, LoadCommonData>(_data) {};
     virtual void prepare(batch<static_molecule>&) = 0;
     virtual void operator()()                     = 0;
 

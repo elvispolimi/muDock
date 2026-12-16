@@ -75,13 +75,7 @@ endif()
 project(muDock VERSION 1.0)
 enable_language(CXX)
 
-function(mudock_normalize_stage_bucket_policy out_var input_policy)
-  set(policy "${input_policy}")
-  set(${out_var} "${policy}" PARENT_SCOPE)
-endfunction()
-
 set(MUDOCK_DEFAULT_ATOM_CLUSTER_LEVEL "OFF")
-set(MUDOCK_DEFAULT_STAGE_BUCKET_POLICY "MAX_UTILIZATION")
 set(MUDOCK_DEFAULT_GENETIC_BUCKET_COMBINE "SCORE_ONLY")
 set(MUDOCK_DEFAULT_UNROLL_FACTOR "8")
 set(MUDOCK_DEFAULT_UNROLL_MODE "FIXED")
@@ -230,17 +224,6 @@ if(MUDOCK_STAGE_BUCKET_OVERRIDE STREQUAL "")
   set(MUDOCK_STAGE_BUCKET_OVERRIDE "NONE" CACHE STRING
       "Override stage bucket size, or NONE for automatic selection" FORCE)
 endif()
-set(MUDOCK_STAGE_BUCKET_MULTIPLE_OVERRIDE "NONE" CACHE STRING
-    "Override stage bucket scaling factor (optional real > 0; remains capped by worker memory)")
-if(MUDOCK_STAGE_BUCKET_MULTIPLE_OVERRIDE STREQUAL "")
-  set(MUDOCK_STAGE_BUCKET_MULTIPLE_OVERRIDE "NONE" CACHE STRING
-      "Override stage bucket scaling factor, or NONE for automatic selection" FORCE)
-endif()
-set(MUDOCK_STAGE_BUCKET_POLICY "${MUDOCK_DEFAULT_STAGE_BUCKET_POLICY}" CACHE STRING
-    "Stage bucket policy: DEVICE_ALIGNED|SM_ALIGNED|MAX_UTILIZATION")
-set_property(CACHE MUDOCK_STAGE_BUCKET_POLICY PROPERTY STRINGS DEVICE_ALIGNED
-                                                          SM_ALIGNED
-                                                          MAX_UTILIZATION)
 set(MUDOCK_GENETIC_BUCKET_COMBINE "${MUDOCK_DEFAULT_GENETIC_BUCKET_COMBINE}" CACHE STRING "GENETIC score/geom combine policy: MIN|SCORE_ONLY|GEOM_ONLY|LCM")
 set_property(CACHE MUDOCK_GENETIC_BUCKET_COMBINE PROPERTY STRINGS MIN SCORE_ONLY GEOM_ONLY LCM)
 option(MUDOCK_ENABLE_STAGE_BUCKET_TRACE
@@ -359,13 +342,6 @@ if(MUDOCK_ENABLE_SYCL)
   endif()
 endif()
 
-mudock_normalize_stage_bucket_policy(MUDOCK_STAGE_BUCKET_POLICY
-                                     "${MUDOCK_STAGE_BUCKET_POLICY}")
-if(NOT MUDOCK_STAGE_BUCKET_POLICY STREQUAL "MAX_UTILIZATION"
-   AND NOT MUDOCK_STAGE_BUCKET_POLICY STREQUAL "SM_ALIGNED"
-   AND NOT MUDOCK_STAGE_BUCKET_POLICY STREQUAL "DEVICE_ALIGNED")
-  message(FATAL_ERROR "MUDOCK_STAGE_BUCKET_POLICY must be one of: DEVICE_ALIGNED, SM_ALIGNED, MAX_UTILIZATION")
-endif()
 if(NOT MUDOCK_ATOM_CLUSTER_LEVEL STREQUAL "OFF"
    AND NOT MUDOCK_ATOM_CLUSTER_LEVEL STREQUAL "MEDIUM"
    AND NOT MUDOCK_ATOM_CLUSTER_LEVEL STREQUAL "LARGE"
@@ -618,11 +594,6 @@ mudock_print_config("Stage bucket trace" "${MUDOCK_ENABLE_STAGE_BUCKET_TRACE}"
                     "MUDOCK_ENABLE_STAGE_BUCKET_TRACE")
 mudock_print_config("Stage bucket override" "${MUDOCK_STAGE_BUCKET_OVERRIDE}"
                     "MUDOCK_STAGE_BUCKET_OVERRIDE")
-mudock_print_config("Stage bucket multiple override"
-                    "${MUDOCK_STAGE_BUCKET_MULTIPLE_OVERRIDE}"
-                    "MUDOCK_STAGE_BUCKET_MULTIPLE_OVERRIDE")
-mudock_print_config("Stage bucket policy" "${MUDOCK_STAGE_BUCKET_POLICY}"
-                    "MUDOCK_STAGE_BUCKET_POLICY")
 mudock_print_config("Genetic stage bucket combine"
                     "${MUDOCK_GENETIC_BUCKET_COMBINE}"
                     "MUDOCK_GENETIC_BUCKET_COMBINE")

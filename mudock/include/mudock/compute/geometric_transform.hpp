@@ -8,7 +8,6 @@
 #include <memory>
 #include <utility>
 #include <mudock/chem/geom_ligand.hpp>
-#include <mudock/compute/batch_multiple.hpp>
 #include <mudock/compute/queue.hpp>
 #include <mudock/log.hpp>
 #if !defined(__CUDACC__) && !defined(__HIPCC__)
@@ -24,11 +23,6 @@
 #include <mudock/molecule.hpp>
 
 namespace mudock {
-  template<typename queue_type>
-  batch_multiple get_geom_transform_batch_multiple(const int, std::shared_ptr<queue_type>) {
-    return {};
-  }
-
   template<typename queue_type>
     requires std::derived_from<queue_type, queue>
   struct geom_kernel {
@@ -101,12 +95,14 @@ namespace mudock {
   };
 
 #if !defined(__CUDACC__) && !defined(__HIPCC__)
-  template<typename queue_t, typename layout_set>
-    requires std::derived_from<queue_t, queue>
-  struct geometric_stage: public transform<queue_t, layout_set> {
-    geometric_stage(std::shared_ptr<soa_buffer<layout_set, queue_t>> _data, dynamic_molecule& protein,
+  // LoadCommonData=true makes this stage own binding, input loading, and H2D copy.
+  template<typename buffer_type, bool LoadCommonData = true>
+  struct geometric_stage: public transform<buffer_type, LoadCommonData> {
+    using queue_t = typename buffer_type::queue_type;
+
+    geometric_stage(std::shared_ptr<buffer_type> _data, dynamic_molecule& protein,
               ligand_placement _placement = {})
-        : transform<queue_t, layout_set>(_data),
+        : transform<buffer_type, LoadCommonData>(_data),
           protein_center(protein.get_center()),
           placement(_placement) {};
 
@@ -118,11 +114,15 @@ namespace mudock {
       const auto expected_chromosomes =
           static_cast<std::size_t>(batch_ligands) * static_cast<std::size_t>(chromsomes_per_ligand);
       (void) expected_chromosomes;
+      if constexpr (LoadCommonData)
+        this->data->bind_batch(batch);
       auto host_view = this->data->host_view();
       assert(std::cmp_equal(host_view.genetic().metadata().size(), expected_chromosomes) &&
              "Chromosomes buffer not allocated before geom transform construction");
 
       auto geometry_host_view = host_view.geometry();
+      if constexpr (LoadCommonData)
+        mudock::load_common_data(batch, host_view);
       geometry_host_view.fragments_start().values()[0] = 0;
       geometry_host_view.fragments_indices_start().values()[0] = 0;
 
@@ -156,8 +156,8 @@ namespace mudock {
         geometry_host_view.fragments_indices_start().values()[ligand_index + 1] =
             static_cast<int>(geometry_host_view.fragments_indices_start().values()[ligand_index] + num_rotamers);
       }
-      load_coordinates(batch, host_view.coordinates());
-
+      if constexpr (LoadCommonData)
+        this->data->copy_host2device();
     }
 
     void set_chromosomes_buffer(const chromosome* chromosomes) { chromosomes_ = chromosomes; }
@@ -245,8 +245,8 @@ namespace mudock {
 
 #if !defined(__CUDACC__) && !defined(__HIPCC__)
   struct geometric {
-    template<typename queue_type, typename layout_set>
-    using stage = geometric_stage<queue_type, layout_set>;
+    template<typename buffer_type, bool LoadCommonData = true>
+    using stage = geometric_stage<buffer_type, LoadCommonData>;
 
     using data_layout_type = GeometryData<>;
 

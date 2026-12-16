@@ -23,7 +23,7 @@ namespace mudock {
     const soa_device_buffer<state_layout, queue_sycl>::size_array sizes{
         static_cast<state_layout::size_type>(num_elements)};
     state.reserve(state_layout::computeDataSize(sizes));
-    state.bind_or_alias(nullptr, sizes);
+    state.bind(sizes);
     if (init) {
       const auto seed_value = static_cast<std::uint64_t>(seed);
       const auto stream_id = get_random_stream_id();

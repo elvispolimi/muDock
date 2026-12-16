@@ -74,8 +74,6 @@ namespace mudock {
                                 const std::function<void(std::size_t)>& on_batch_completed = {},
                                 std::atomic<std::size_t>* processed_atoms                  = nullptr,
                                 const bool trace_batches                                   = false) {
-    auto protein_data =
-        std::make_shared<soa_buffer<ProteinData<>, queue_type>>(knobs, 0, device_type::CPU);
     std::function<int(const int)> get_size = [&knobs](const int x) {
       return pipeline_t::template get_batch_size<queue_type>(x, knobs);
     };
@@ -87,7 +85,7 @@ namespace mudock {
           worker(input_molecules,
                  output_molecules,
                  rob,
-                 pipe.template get_pipeline<queue_type>(knobs, id, device_type::CPU, protein_data),
+                 pipe.template get_pipeline<queue_type>(knobs, id, device_type::CPU),
                  in_flight_ligands,
                  on_batch_submitted,
                  on_batch_completed,
@@ -125,10 +123,6 @@ namespace mudock {
                    " per device, with ",
                    mem_per_device,
                    " bytes each.");
-      auto protein_data =
-          std::make_shared<soa_buffer<ProteinData<>, queue_type>>(knobs,
-                                                                  id,
-                                                                  device_type::GPU);
       for (std::size_t i = 0; i < workers_per_device; ++i) {
         pool.add_worker(
             worker(input_molecules,
@@ -137,7 +131,6 @@ namespace mudock {
                    pipe.template get_pipeline<queue_type>(knobs,
                                                           id,
                                                           device_type::GPU,
-                                                          protein_data,
                                                           mem_per_device),
                    in_flight_ligands,
                    on_batch_submitted,

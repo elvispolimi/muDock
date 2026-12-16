@@ -35,4 +35,12 @@ namespace mudock {
       view.num_atoms()[ligand_index]    = ligand.num_atoms();
     }
   }
+
+  template<typename layout_view>
+  void load_common_data(batch<static_molecule>& batch, layout_view view) {
+    if constexpr (requires { view.batch_info(); })
+      load_batch_info(batch, view.batch_info());
+    if constexpr (requires { view.coordinates(); })
+      load_coordinates(batch, view.coordinates());
+  }
 } // namespace mudock

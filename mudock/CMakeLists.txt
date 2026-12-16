@@ -28,7 +28,6 @@ list(
   "${header_path}/${header_prefix}/compute/safe_stack.hpp"
   "${header_path}/${header_prefix}/compute/parse_ids.hpp"
   "${header_path}/${header_prefix}/compute/reorder_buffer.hpp"
-  "${header_path}/${header_prefix}/compute/batch_multiple.hpp"
   "${header_path}/${header_prefix}/compute/threadpool.hpp"
   "${header_path}/${header_prefix}/compute/worker.hpp"
   "${header_path}/${header_prefix}/compute/queue.hpp"
@@ -321,16 +320,6 @@ if(MUDOCK_ENABLE_KERNEL_LOCK)
 endif()
 if(NOT MUDOCK_STAGE_BUCKET_OVERRIDE STREQUAL "NONE")
   target_compile_definitions(libmudock PUBLIC MUDOCK_STAGE_BUCKET_OVERRIDE=${MUDOCK_STAGE_BUCKET_OVERRIDE})
-endif()
-if(NOT MUDOCK_STAGE_BUCKET_MULTIPLE_OVERRIDE STREQUAL "NONE")
-  target_compile_definitions(libmudock PUBLIC MUDOCK_STAGE_BUCKET_MULTIPLE_OVERRIDE=${MUDOCK_STAGE_BUCKET_MULTIPLE_OVERRIDE})
-endif()
-if(MUDOCK_STAGE_BUCKET_POLICY STREQUAL "MAX_UTILIZATION")
-  target_compile_definitions(libmudock PUBLIC MUDOCK_STAGE_BUCKET_POLICY_MAX_UTILIZATION)
-elseif(MUDOCK_STAGE_BUCKET_POLICY STREQUAL "SM_ALIGNED")
-  target_compile_definitions(libmudock PUBLIC MUDOCK_STAGE_BUCKET_POLICY_SM_ALIGNED)
-elseif(MUDOCK_STAGE_BUCKET_POLICY STREQUAL "DEVICE_ALIGNED")
-  target_compile_definitions(libmudock PUBLIC MUDOCK_STAGE_BUCKET_POLICY_DEVICE_ALIGNED)
 endif()
 if(MUDOCK_GENETIC_BUCKET_COMBINE STREQUAL "SCORE_ONLY")
   target_compile_definitions(libmudock PUBLIC MUDOCK_GENETIC_BUCKET_COMBINE_SCORE_ONLY)

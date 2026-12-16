@@ -5,8 +5,5 @@
 
 namespace mudock {
   template<>
-  batch_multiple get_adt_score_batch_multiple<queue_hip>(const int, std::shared_ptr<queue_hip>);
-
-  template<>
   void adt_score_kernel<queue_hip>::operator()();
 } // namespace mudock
