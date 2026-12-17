@@ -51,11 +51,8 @@ namespace mudock {
     }
   };
 
-  using geometric_pipeline_soa =
-      GeometricPipelineData<Coordinates<>, BatchInfo<>, Genetic<>, GeometryData<>>;
-
-  struct geometric_pipeline_data: geometric_pipeline_soa {
-    using base_type = geometric_pipeline_soa;
+  struct geometric_pipeline_data: GeometricPipelineData<> {
+    using base_type = GeometricPipelineData<>;
     using base_type::base_type;
 
     template<typename Batch>

@@ -170,7 +170,7 @@ namespace mudock {
 
       auto batch_view = this->data->device_view().batch_info();
       auto genetic_view = this->data->device_view().genetic();
-      auto data_view = this->data->device_view().scoring_coordinates();
+      auto pose_coordinates = this->data->device_view().pose_coordinates();
       auto coordinates = this->data->device_view().coordinates();
       auto geometry = this->data->device_view().geometry();
       const int chromosomes_per_ligand =
@@ -184,9 +184,9 @@ namespace mudock {
                                   coordinates.x().data(),
                                   coordinates.y().data(),
                                   coordinates.z().data(),
-                                  data_view.x().data(),
-                                  data_view.y().data(),
-                                  data_view.z().data(),
+                                  pose_coordinates.x().data(),
+                                  pose_coordinates.y().data(),
+                                  pose_coordinates.z().data(),
                                   geometry.fragments().values().data(),
                                   geometry.fragments_start().values().data(),
                                   geometry.fragments_indices_start().values().data(),
@@ -230,14 +230,14 @@ namespace mudock {
           std::max(1, static_cast<int>((*this->data).configuration.population_number));
       this->data->copy_device2host();
       (*this->data).get_queue()->synchronize();
-      auto  data_view = this->data->host_view().scoring_coordinates();
+      auto pose_coordinates = this->data->host_view().pose_coordinates();
       for (int ligand_index{0}; ligand_index < batch_ligands; ++ligand_index) {
         auto& ligand           = *batch.molecules[ligand_index];
         const int num_atoms    = ligand.num_atoms();
         const int stride_atoms = ligand_index * batch_atoms * chromsomes_per_ligand;
-        std::memcpy(ligand.x(),  data_view.x().data() + stride_atoms, num_atoms * sizeof(fp_type));
-        std::memcpy(ligand.y(),  data_view.y().data() + stride_atoms, num_atoms * sizeof(fp_type));
-        std::memcpy(ligand.z(),  data_view.z().data() + stride_atoms, num_atoms * sizeof(fp_type));
+        std::memcpy(ligand.x(), pose_coordinates.x().data() + stride_atoms, num_atoms * sizeof(fp_type));
+        std::memcpy(ligand.y(), pose_coordinates.y().data() + stride_atoms, num_atoms * sizeof(fp_type));
+        std::memcpy(ligand.z(), pose_coordinates.z().data() + stride_atoms, num_atoms * sizeof(fp_type));
       }
     };
   };

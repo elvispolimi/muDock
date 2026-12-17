@@ -124,7 +124,7 @@ namespace mudock {
       auto host_view = this->data->host_view();
       if constexpr (LoadCommonData)
         mudock::load_common_data(batch, host_view);
-      load_coordinates(batch, host_view.scoring_coordinates(), scores_per_ligand);
+      load_coordinates(batch, host_view.pose_coordinates(), scores_per_ligand);
 
       auto adt_view = host_view.scoring_data();
       auto atom_view = adt_view.atom_data();
@@ -178,7 +178,7 @@ namespace mudock {
       const auto expected_data_elements =
           static_cast<std::size_t>(scores_per_ligand) * static_cast<std::size_t>(tot_atoms_in_batch);
       (void) expected_data_elements;
-      assert(std::cmp_equal(this->data->host_view().scoring_coordinates().metadata().size(),
+      assert(std::cmp_equal(this->data->host_view().pose_coordinates().metadata().size(),
                             expected_data_elements) &&
              "Number of scores per ligand does not match the allocated coordinates space");
     }
@@ -190,7 +190,7 @@ namespace mudock {
              "Number of scores is not a multiple of ligands in the batch");
       auto device_view         = this->data->device_view();
       auto batch_view          = device_view.batch_info();
-      auto coordinates         = device_view.scoring_coordinates();
+      auto coordinates         = device_view.pose_coordinates();
       auto scores              = device_view.scores();
       auto adt_view            = device_view.scoring_data();
       auto atom_view           = adt_view.atom_data();

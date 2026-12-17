@@ -10,7 +10,7 @@
 
 namespace mudock {
 
-  GENERATE_SOA_LAYOUT(Genetic,
+  GENERATE_SOA_LAYOUT(Chromosomes,
                       SOA_COLUMN(chromosome, chromosomes),
                       SOA_COLUMN(chromosome, next_chromosomes))
 
@@ -25,9 +25,9 @@ namespace mudock {
       GeneticData,
       (typename GeometryLayout, typename ScoringLayout),
       SOA_BLOCK(coordinates, Coordinates<>),
-      SOA_BLOCK(scoring_coordinates, Coordinates<>),
+      SOA_BLOCK(pose_coordinates, Coordinates<>),
       SOA_BLOCK(batch_info, BatchInfo<>),
-      SOA_BLOCK(genetic, Genetic<>),
+      SOA_BLOCK(genetic, Chromosomes<>),
       SOA_BLOCK(scores, Scores<>),
       SOA_BLOCK(best, Best<>),
       SOA_BLOCK(geometry, GeometryLayout),
@@ -36,21 +36,16 @@ namespace mudock {
   GENERATE_SOA_BLOCKS_TEMPLATE(
       ScoringData,
       (typename ScoringLayout),
-      SOA_BLOCK(scoring_coordinates, Coordinates<>),
+      SOA_BLOCK(pose_coordinates, Coordinates<>),
       SOA_BLOCK(batch_info, BatchInfo<>),
       SOA_BLOCK(scores, Scores<>),
       SOA_BLOCK(scoring_data, ScoringLayout))
 
-  GENERATE_SOA_BLOCKS_TEMPLATE(
-      GeometricPipelineData,
-      (typename CoordinatesLayout,
-       typename BatchInfoLayout,
-       typename GeneticLayout,
-       typename GeometryLayout),
-      SOA_BLOCK(coordinates, CoordinatesLayout),
-      SOA_BLOCK(scoring_coordinates, CoordinatesLayout),
-      SOA_BLOCK(batch_info, BatchInfoLayout),
-      SOA_BLOCK(genetic, GeneticLayout),
-      SOA_BLOCK(geometry, GeometryLayout))
+  GENERATE_SOA_BLOCKS(GeometricPipelineData,
+                      SOA_BLOCK(coordinates, Coordinates<>),
+                      SOA_BLOCK(pose_coordinates, Coordinates<>),
+                      SOA_BLOCK(batch_info, BatchInfo<>),
+                      SOA_BLOCK(genetic, Chromosomes<>),
+                      SOA_BLOCK(geometry, GeometryData<>))
 
 }
