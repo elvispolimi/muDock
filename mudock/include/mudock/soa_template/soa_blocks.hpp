@@ -9,8 +9,10 @@
 
 #define _LAYOUT_FOR_TYPE(LAYOUT_NAME) BOOST_PP_REMOVE_PARENS(LAYOUT_NAME)
 #define _LAYOUT_FOR_TEMPLATE(LAYOUT_NAME) LayoutFor<LAYOUT_NAME>
-#define _LAYOUT_FOR(LAYOUT_NAME) \
-  BOOST_PP_IIF(BOOST_PP_IS_BEGIN_PARENS(LAYOUT_NAME), _LAYOUT_FOR_TYPE, _LAYOUT_FOR_TEMPLATE)(LAYOUT_NAME)
+#define _LAYOUT_FOR(LAYOUT_SPEC)                                                                        \
+  BOOST_PP_IIF(BOOST_PP_EQUAL(BOOST_PP_TUPLE_ELEM(0, LAYOUT_SPEC), _SOA_BLOCK_CONCRETE_LAYOUT),         \
+               _LAYOUT_FOR_TYPE,                                                                        \
+               _LAYOUT_FOR_TEMPLATE)(BOOST_PP_TUPLE_ELEM(1, LAYOUT_SPEC))
 
 #define _DECLARE_SOA_BLOCKS_STREAM_INFO_IMPL(NAME, LAYOUT_NAME)                               \
   _soa_impl_os << BOOST_PP_CAT(NAME, _);                                                          \
