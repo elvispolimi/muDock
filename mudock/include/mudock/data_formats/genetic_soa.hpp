@@ -31,7 +31,7 @@ namespace mudock {
       SOA_BLOCK(scores, Scores),
       SOA_BLOCK(best, Best),
       SOA_BLOCK(geometry, GeometryData),
-      SOA_BLOCK(scoring_data, (ScoringLayout)))
+      SOA_BLOCK_TYPE(scoring_data, ScoringLayout))
 
   GENERATE_SOA_BLOCKS_TEMPLATE(
       ScoringData,
@@ -39,7 +39,7 @@ namespace mudock {
       SOA_BLOCK(pose_coordinates, Coordinates),
       SOA_BLOCK(batch_info, BatchInfo),
       SOA_BLOCK(scores, Scores),
-      SOA_BLOCK(scoring_data, (ScoringLayout)))
+      SOA_BLOCK_TYPE(scoring_data, ScoringLayout))
 
   GENERATE_SOA_BLOCKS(GeometricPipelineData,
                       SOA_BLOCK(coordinates, Coordinates),
