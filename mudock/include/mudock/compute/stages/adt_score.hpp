@@ -9,8 +9,8 @@
 #include <utility>
 #include <mudock/batch.hpp>
 #include <mudock/chem/autodock_grid_types.hpp>
+#include <mudock/chem/autodock_grid.hpp>
 #include <mudock/chem/autodock_ligand.hpp>
-#include <mudock/chem/autodock_protein.hpp>
 #include <mudock/compute/stages/kernels/adt_score_kernel.hpp>
 #include <mudock/data_formats/adt_score_soa.hpp>
 #include <mudock/data_formats/protein_soa.hpp>
@@ -23,23 +23,25 @@
 #include <mudock/log.hpp>
 #include <mudock/molecule.hpp>
 #include <mudock/type_alias.hpp>
+#include <stdexcept>
+#include <string>
 
 namespace mudock {
 
 #if !defined(__CUDACC__) && !defined(__HIPCC__)
   template<typename queue_type>
-  struct adt_score_protein_data {
+  struct adt_score_grid_data {
     using buffer_type = soa_buffer<ProteinData<>, queue_type>;
 
-    adt_score_protein_data(std::shared_ptr<queue_type> queue, const knobs& configuration)
+    adt_score_grid_data(std::shared_ptr<queue_type> queue, const knobs& configuration)
         : buffer(std::make_shared<buffer_type>(std::move(queue), configuration)) {}
 
-    static std::shared_ptr<adt_score_protein_data> get_shared(std::shared_ptr<queue_type> queue,
+    static std::shared_ptr<adt_score_grid_data> get_shared(std::shared_ptr<queue_type> queue,
                                                                const knobs& configuration,
-                                                               dynamic_molecule& protein) {
+                                                               const autodock_grid& grid) {
       static std::mutex cache_mutex;
-      static std::map<std::pair<int, device_type>, std::shared_ptr<adt_score_protein_data>> cache;
-      std::shared_ptr<adt_score_protein_data> resource;
+      static std::map<std::pair<int, device_type>, std::shared_ptr<adt_score_grid_data>> cache;
+      std::shared_ptr<adt_score_grid_data> resource;
       {
         std::lock_guard lock(cache_mutex);
         const auto key = std::pair{queue->get_id(), queue->get_dev_type()};
@@ -47,13 +49,13 @@ namespace mudock {
         if (found != cache.end()) {
           resource = found->second;
         } else {
-          resource = std::make_shared<adt_score_protein_data>(
+          resource = std::make_shared<adt_score_grid_data>(
               queue, configuration);
           cache.emplace(key, resource);
         }
       }
 
-      std::call_once(resource->initialization, [&] { resource->load_protein(protein); });
+      std::call_once(resource->initialization, [&] { resource->load_grid(grid); });
       return resource;
     }
 
@@ -61,27 +63,26 @@ namespace mudock {
     std::once_flag initialization;
 
   private:
-    void load_protein(dynamic_molecule& protein) {
-      autodock_protein adt_protein(protein);
+    void load_grid(const autodock_grid& grid) {
       const std::array<typename ProteinData<>::size_type, ProteinData<>::blocksNumber> sizes{
           3,
           1,
-          static_cast<int>(adt_protein.get_size_xyz() * num_autodock_grids())};
+          static_cast<int>(grid.get_size_xyz() * num_autodock_grids())};
       buffer->bind_dimensions(sizes);
       auto protein_view = buffer->host_view();
       auto bounds = protein_view.protein_bounds();
       auto dimensions = protein_view.protein_dimensions();
       auto maps = protein_view.protein_maps();
 
-      std::memcpy(bounds.minimum().data(), adt_protein.get_min_p(), 3 * sizeof(fp_type));
-      std::memcpy(bounds.maximum().data(), adt_protein.get_max_p(), 3 * sizeof(fp_type));
-      std::memcpy(bounds.center().data(), adt_protein.get_center_p(), 3 * sizeof(fp_type));
-      dimensions.size_x() = static_cast<int>(adt_protein.get_size_x());
-      dimensions.size_xy() = static_cast<int>(adt_protein.get_size_xy());
-      dimensions.size_xyz() = static_cast<int>(adt_protein.get_size_xyz());
+      std::memcpy(bounds.minimum().data(), grid.get_min_p(), 3 * sizeof(fp_type));
+      std::memcpy(bounds.maximum().data(), grid.get_max_p(), 3 * sizeof(fp_type));
+      std::memcpy(bounds.center().data(), grid.get_center_p(), 3 * sizeof(fp_type));
+      dimensions.size_x() = static_cast<int>(grid.get_size_x());
+      dimensions.size_xy() = static_cast<int>(grid.get_size_xy());
+      dimensions.size_xyz() = static_cast<int>(grid.get_size_xyz());
       std::memcpy(maps.maps().data(),
-                  adt_protein.get_maps_pointer(),
-                  adt_protein.get_map_flat_size() * num_autodock_grids() * sizeof(fp_type));
+                  grid.get_maps_pointer(),
+                  grid.get_map_flat_size() * num_autodock_grids() * sizeof(fp_type));
 
       buffer->copy_host2device();
       // Other workers use this device-shared pointer from their own queues.
@@ -97,14 +98,15 @@ namespace mudock {
     static constexpr const char stage_name[] = "ADT";
 
     adt_score_stage(std::shared_ptr<buffer_type> _data,
-                    dynamic_molecule& protein,
+                    const autodock_grid& grid,
                     ligand_placement _placement = {})
         : scoring<buffer_type, LoadCommonData>(_data),
-          protein_data(adt_score_protein_data<queue_type>::get_shared(
+          grid_data(adt_score_grid_data<queue_type>::get_shared(
               _data->get_queue(),
               _data->configuration,
-              protein)),
-          protein_center(protein.get_center()),
+              grid)),
+          grid(grid),
+          placement_center(grid.get_center()),
           placement(_placement) {}
 
     void prepare(batch<static_molecule> &batch) {
@@ -113,8 +115,7 @@ namespace mudock {
       const int tot_atoms_in_batch = batch_ligands * batch_atoms;
 
       for (int ligand_index{0}; ligand_index < batch_ligands; ++ligand_index)
-        // Correct protein center putting the real data structure
-        apply_ligand_placement(*batch.molecules[ligand_index], placement, protein_center);
+        apply_ligand_placement(*batch.molecules[ligand_index], placement, placement_center);
 
       const int scores_per_ligand =
           std::max(1, static_cast<int>((*this->data).configuration.population_number));
@@ -132,12 +133,19 @@ namespace mudock {
       auto nonbond_view = adt_view.nonbond_data();
       num_nonbond_view.num_nonbond()[0] = 0;
 
-      auto protein_host_view = protein_data->buffer->host_view();
-      const int map_flat_size = protein_host_view.protein_dimensions().size_xyz();
+      auto grid_host_view = grid_data->buffer->host_view();
+      const int map_flat_size = grid_host_view.protein_dimensions().size_xyz();
       for (int ligand_index{0}; ligand_index < batch_ligands; ++ligand_index) {
         auto &ligand = *batch.molecules[ligand_index];
 
         autodock_ligand adt_ligand{ligand};
+
+        for (int atom_index = 0; atom_index < ligand.num_atoms(); ++atom_index) {
+          const auto type = static_cast<autodock_grid_type>(adt_ligand.atom_map_index()[atom_index]);
+          if (!grid.has_map(type))
+            throw std::invalid_argument("AutoGrid input has no map for ligand atom type " +
+                                        std::string(get_description(type).name));
+        }
 
         adt_ligand.update_offsets(map_flat_size);
         const int stride_atoms = ligand_index * batch_atoms;
@@ -183,7 +191,7 @@ namespace mudock {
              "Number of scores per ligand does not match the allocated coordinates space");
     }
 
-    [[nodiscard]] auto get_device_shared_queue() const { return protein_data->buffer->get_queue(); }
+    [[nodiscard]] auto get_device_shared_queue() const { return grid_data->buffer->get_queue(); }
 
     void operator()() {
       assert(((this->data->host_view().scores().metadata().size() % batch_ligands) == 0) &&
@@ -196,13 +204,13 @@ namespace mudock {
       auto atom_view           = adt_view.atom_data();
       auto nonbond_view        = adt_view.nonbond_data();
       auto nonbond_offsets     = adt_view.num_nonbond_data();
-      auto protein_device_view = protein_data->buffer->device_view();
-      auto protein_host_view   = protein_data->buffer->host_view();
-      auto bounds              = protein_device_view.protein_bounds();
-      auto dimensions          = protein_host_view.protein_dimensions();
-      const auto *maps         = protein_data->buffer->get_queue()->obj_required()
-                                     ? protein_device_view.protein_maps().maps().data()
-                                     : protein_host_view.protein_maps().maps().data();
+      auto grid_device_view = grid_data->buffer->device_view();
+      auto grid_host_view   = grid_data->buffer->host_view();
+      auto bounds           = grid_device_view.protein_bounds();
+      auto dimensions       = grid_host_view.protein_dimensions();
+      const auto *maps      = grid_data->buffer->get_queue()->obj_required()
+                                  ? grid_device_view.protein_maps().maps().data()
+                                  : grid_host_view.protein_maps().maps().data();
       const int scores_per_ligand =
           std::max(1, static_cast<int>(this->data->configuration.population_number));
       adt_score_kernel<queue_type> kernel(scores_per_ligand,
@@ -262,8 +270,9 @@ namespace mudock {
     int batch_ligands;
     int batch_atoms;
 
-    std::shared_ptr<adt_score_protein_data<queue_type>> protein_data;
-    point<fp_type, 3> protein_center;
+    std::shared_ptr<adt_score_grid_data<queue_type>> grid_data;
+    const autodock_grid& grid;
+    point3D placement_center;
     ligand_placement placement;
 
     void teardown_impl(batch<static_molecule> &batch) override {

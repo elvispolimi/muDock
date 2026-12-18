@@ -42,9 +42,9 @@ namespace mudock {
     using pipeline::pipeline;
     using pipeline_data_layouts = scoring_pipeline_data<scoring_t>;
 
-    scoring_pipeline(std::shared_ptr<dynamic_molecule> protein_ptr,
+    scoring_pipeline(std::shared_ptr<autodock_grid> grid_ptr,
                      ligand_placement placement_config = {})
-        : pipeline(std::move(protein_ptr), placement_config) {}
+        : pipeline(std::move(grid_ptr), placement_config) {}
 
     template<typename queue_type>
     auto get_pipeline(const knobs& conf,
@@ -56,7 +56,7 @@ namespace mudock {
       return scoring_stage(std::make_shared<buffer_type>(std::make_shared<queue_type>(id, dev_type),
                                                          conf,
                                                          capacity_bytes),
-                           *protein,
+                           *grid,
                            placement);
     }
 

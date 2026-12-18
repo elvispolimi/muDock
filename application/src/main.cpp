@@ -23,7 +23,6 @@ namespace {
                             const mudock::supported_format format,
                             const command_line_arguments& args,
                             std::shared_ptr<mudock::autodock_grid> grid,
-                            std::shared_ptr<mudock::dynamic_molecule> protein,
                             const mudock::ligand_placement placement,
                             const std::uint64_t range_end) {
     mudock::info("Pipeline selection: search=", to_string(args.search), ", score=", to_string(args.scoring));
@@ -57,13 +56,8 @@ namespace {
                                        },
                                        format);
                                  };
-                                 if (args.scoring == mudock::scoring_function::ADT) {
-                                   pipeline_t pipe{grid, placement};
-                                   run(pipe);
-                                 } else {
-                                   pipeline_t pipe{protein, placement};
-                                   run(pipe);
-                                 }
+                                 pipeline_t pipe{grid, placement};
+                                 run(pipe);
                                });
 
     return EXIT_SUCCESS;
@@ -114,14 +108,8 @@ int main(int argc, char** argv) {
   MUDOCK_MARKER_INIT;
 
   std::shared_ptr<mudock::autodock_grid> grid;
-  std::shared_ptr<mudock::dynamic_molecule> protein;
-  if (args.scoring == mudock::scoring_function::ADT) {
-    mudock::info("Reading AutoGrid maps referenced by ", args.dpf_path->string(), " ...");
-    grid = std::make_shared<mudock::autodock_grid>(mudock::load_autogrid_maps(*args.dpf_path));
-  } else {
-    mudock::info("Reading protein structure ", args.protein_path, " ...");
-    protein = std::make_shared<mudock::dynamic_molecule>(mudock::parser<mudock::dynamic_molecule>(args.protein_path));
-  }
+  mudock::info("Reading AutoGrid maps referenced by ", args.dpf_path->string(), " ...");
+  grid = std::make_shared<mudock::autodock_grid>(mudock::load_autogrid_maps(*args.dpf_path));
 
   mudock::ligand_placement placement{args.placement_mode, args.placement_point};
   if (args.placement_mode == mudock::ligand_placement_mode::probe) {
@@ -167,7 +155,7 @@ int main(int argc, char** argv) {
   in.seekg(static_cast<std::streamoff>(effective_range.begin), std::ios::beg);
 
   const int status =
-      run_selected_pipeline(in, in_format, args, std::move(grid), std::move(protein), placement, effective_range.end);
+      run_selected_pipeline(in, in_format, args, std::move(grid), placement, effective_range.end);
   MUDOCK_MARKER_CLOSE;
   if (status == EXIT_SUCCESS) {
     mudock::info("All Done!");

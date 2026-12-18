@@ -19,7 +19,6 @@
 #include <mudock/utils.hpp>
 #include <sstream>
 #include <string>
-#include <tests/autogrid.hpp>
 #include <utility>
 
 int main(int argc, char* argv[]) {

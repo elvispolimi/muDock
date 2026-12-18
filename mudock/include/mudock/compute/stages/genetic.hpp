@@ -8,7 +8,6 @@
 #include <cstddef>
 #include <memory>
 #include <mudock/batch.hpp>
-#include <mudock/chem/autodock_protein.hpp>
 #include <stdexcept>
 #include <type_traits>
 #if !defined(__CUDACC__) && !defined(__HIPCC__)
@@ -42,12 +41,12 @@ namespace mudock {
     using geometry_stage = typename geometry_t::template stage<buffer_type, false>;
 
     genetic(std::shared_ptr<buffer_type> _data,
-            dynamic_molecule& protein,
+            const point3D placement_center,
             scoring_stage _scoring,
         ligand_placement _placement = {})
       : docking<buffer_type, LoadCommonData>(_data),
           score_stage(std::move(_scoring)),
-          geom_trans(_data, protein, _placement) {};
+          geom_trans(_data, placement_center, _placement) {};
     void prepare(batch<static_molecule>& batch) {
       trace_id = batch.trace_id;
       trace_event("batch_received");
