@@ -1,6 +1,6 @@
 #pragma once
 
-#include <mudock/compute/adt_score.hpp>
+#include <mudock/compute/stages/adt_score.hpp>
 #include <mudock/sycl_implementation/queue_sycl.hpp>
 
 namespace mudock {

@@ -3,6 +3,7 @@
 #include <mudock/cuda_implementation/cuda_utils.cuh>
 #include <mudock/cuda_implementation/geom_transform_cuda.cuh>
 #include <mudock/cuda_implementation/mutate.cuh>
+#include <mudock/molecule.hpp>
 #include <mudock/utils.hpp>
 #include <stdexcept>
 

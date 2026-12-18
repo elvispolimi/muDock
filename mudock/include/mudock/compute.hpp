@@ -1,16 +1,18 @@
 #pragma once
 
-#include <mudock/compute/adt_score.hpp>
+#include <mudock/compute/stages/adt_score.hpp>
 #include <mudock/compute/algorithm.hpp>
 #include <mudock/compute/buffer_utils.hpp>
 #include <mudock/compute/devices_memory.hpp>
 #include <mudock/compute/docking.hpp>
-#include <mudock/compute/genetic.hpp>
-#include <mudock/compute/geometric_transform.hpp>
+#include <mudock/compute/stages/genetic.hpp>
+#include <mudock/compute/stages/geometric_transform.hpp>
 #include <mudock/compute/manager.hpp>
 #include <mudock/compute/parse_ids.hpp>
-#include <mudock/compute/pipeline.hpp>
-#include <mudock/compute/pipeline_selector.hpp>
+#include <mudock/compute/pipelines/adt_score_pipeline.hpp>
+#include <mudock/compute/pipelines/genetic_pipeline.hpp>
+#include <mudock/compute/pipelines/geometric_pipeline.hpp>
+#include <mudock/compute/pipelines/pipeline_selector.hpp>
 #include <mudock/compute/queue.hpp>
 #include <mudock/compute/reorder_buffer.hpp>
 #include <mudock/compute/safe_stack.hpp>

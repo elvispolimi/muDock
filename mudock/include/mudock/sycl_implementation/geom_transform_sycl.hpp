@@ -1,8 +1,6 @@
 #pragma once
 
-#include <mudock/batch.hpp>
-#include <mudock/compute/geometric_transform.hpp>
-#include <mudock/molecule.hpp>
+#include <mudock/compute/stages/kernels/geometric_kernel.hpp>
 #include <mudock/sycl_implementation/queue_sycl.hpp>
 
 namespace mudock {

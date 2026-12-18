@@ -1,6 +1,6 @@
 #pragma once
 
-#include <mudock/compute/adt_score.hpp>
+#include <mudock/compute/stages/adt_score.hpp>
 #include <mudock/gh_implementation/queue_gh.hpp>
 
 namespace mudock {

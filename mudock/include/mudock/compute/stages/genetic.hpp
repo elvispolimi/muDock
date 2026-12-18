@@ -14,13 +14,13 @@
 #if !defined(__CUDACC__) && !defined(__HIPCC__)
   #include <mudock/compute/buffer_utils.hpp>
   #include <mudock/compute/docking.hpp>
-  #include <mudock/compute/geometric_transform.hpp>
+  #include <mudock/compute/stages/geometric_transform.hpp>
   #include <mudock/compute/ligand_placement.hpp>
   #include <mudock/compute/scoring.hpp>
   #include <mudock/data_formats/soa_buffer.hpp>
 #endif
 #include <mudock/compute/queue.hpp>
-#include <mudock/compute/genetic_kernel.hpp>
+#include <mudock/compute/stages/kernels/genetic_kernel.hpp>
 #include <mudock/cpp_implementation/chromosome.hpp>
 #include <mudock/log.hpp>
 #include <mudock/molecule.hpp>

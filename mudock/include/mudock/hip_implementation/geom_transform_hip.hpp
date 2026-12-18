@@ -1,9 +1,7 @@
 #pragma once
 
-#include <mudock/batch.hpp>
-#include <mudock/compute/geometric_transform.hpp>
+#include <mudock/compute/stages/kernels/geometric_kernel.hpp>
 #include <mudock/hip_implementation/queue_hip.hpp>
-#include <mudock/molecule.hpp>
 
 namespace mudock {
   template<>

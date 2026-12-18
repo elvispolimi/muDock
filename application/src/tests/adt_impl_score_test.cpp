@@ -6,9 +6,9 @@
 #include <memory>
 #include <mudock/chem/autodock_ligand.hpp>
 #include <mudock/chem/autodock_protein.hpp>
-#include <mudock/compute/adt_score.hpp>
+#include <mudock/compute/stages/adt_score.hpp>
 #include <mudock/compute/manager.hpp>
-#include <mudock/compute/pipeline.hpp>
+#include <mudock/compute/pipelines/adt_score_pipeline.hpp>
 #include <mudock/data_formats/soa_buffer.hpp>
 #include <mudock/format/reader.hpp>
 #include <mudock/knobs.hpp>

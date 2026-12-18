@@ -6,7 +6,8 @@
 #include <algorithm>
 #include <array>
 #include <mudock/compute/algorithm.hpp>
-#include <mudock/compute/pipeline.hpp>
+#include <mudock/compute/pipelines/adt_score_pipeline.hpp>
+#include <mudock/compute/pipelines/genetic_pipeline.hpp>
 #include <stdexcept>
 
 namespace mudock {
