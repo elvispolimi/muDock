@@ -3,6 +3,7 @@
 #include <mudock/sycl_implementation/geom_transform_sycl.hpp>
 #include <mudock/sycl_implementation/invoke_kernel_sycl.hpp>
 #include <mudock/sycl_implementation/mutate.hpp>
+#include <mudock/molecule.hpp>
 #include <mudock/sycl_implementation/sycl_utils.hpp>
 #include <mudock/log.hpp>
 #include <mudock/utils.hpp>

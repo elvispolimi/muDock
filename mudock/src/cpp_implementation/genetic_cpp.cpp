@@ -3,7 +3,7 @@
 #include <cstring>
 #include <cmath>
 #include <mudock/compute/devices_memory.hpp>
-#include <mudock/compute/genetic.hpp>
+#include <mudock/compute/stages/genetic.hpp>
 #include <mudock/cpp_implementation/centroid.hpp>
 #include <mudock/cpp_implementation/chromosome.hpp>
 #include <mudock/cpp_implementation/genetic_cpp.hpp>

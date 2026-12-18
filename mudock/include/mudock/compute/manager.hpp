@@ -5,7 +5,6 @@
 #include <functional>
 #include <memory>
 #include <mudock/compute/parse_ids.hpp>
-#include <mudock/compute/pipeline.hpp>
 #include <mudock/compute/queue.hpp>
 #include <mudock/compute/safe_queue.hpp>
 #include <mudock/compute/stage.hpp>
@@ -77,7 +76,7 @@ namespace mudock {
     std::function<int(const int)> get_size = [&knobs](const int x) {
       return pipeline_t::template get_batch_size<queue_type>(x, knobs);
     };
-    auto rob = std::make_shared<reorder_buffer<static_molecule>>(get_size);
+    auto rob = std::make_shared<reorder_buffer<static_molecule>>(get_size, trace_batches);
 
     for (const auto id: parse_ids(parts[2])) {
       mudock::info("Starting CPU device ", id, ".");
@@ -115,7 +114,7 @@ namespace mudock {
       std::function<int(const int)> get_size = [&knobs, mem_per_device](const int x) {
         return pipeline_t::template get_batch_size<queue_type>(x, knobs, mem_per_device);
       };
-      auto rob = std::make_shared<reorder_buffer<static_molecule>>(get_size);
+      auto rob = std::make_shared<reorder_buffer<static_molecule>>(get_size, trace_batches);
       mudock::info("Starting GPU device ",
                    id,
                    " with ",
@@ -172,7 +171,8 @@ namespace mudock {
                                                  in_flight_ligands,
                                                  on_batch_submitted,
                                                  on_batch_completed,
-                                                 processed_atoms);
+                                                 processed_atoms,
+                                                 trace_batches);
             }
           });
           break;
@@ -191,7 +191,8 @@ namespace mudock {
                                                  in_flight_ligands,
                                                  on_batch_submitted,
                                                  on_batch_completed,
-                                                 processed_atoms);
+                                                 processed_atoms,
+                                                 trace_batches);
             }
           });
           break;

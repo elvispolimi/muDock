@@ -4,7 +4,7 @@
 #include <fstream>
 #include <limits>
 #include <memory>
-#include <mudock/compute/pipeline_selector.hpp>
+#include <mudock/compute/pipelines/pipeline_selector.hpp>
 #include <mudock/format/supported_format.hpp>
 #include <mudock/molecule.hpp>
 #include <mudock/mpi_implementation/byte_range.hpp>

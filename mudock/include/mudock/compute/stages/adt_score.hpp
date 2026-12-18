@@ -11,7 +11,7 @@
 #include <mudock/chem/autodock_grid_types.hpp>
 #include <mudock/chem/autodock_ligand.hpp>
 #include <mudock/chem/autodock_protein.hpp>
-#include <mudock/compute/adt_score_kernel.hpp>
+#include <mudock/compute/stages/kernels/adt_score_kernel.hpp>
 #include <mudock/data_formats/adt_score_soa.hpp>
 #include <mudock/data_formats/protein_soa.hpp>
 #include <mudock/compute/ligand_placement.hpp>
@@ -289,13 +289,13 @@ namespace mudock {
     template<typename buffer_type, bool LoadCommonData = true>
     using stage = adt_score_stage<buffer_type, LoadCommonData>;
 
-    using data_layout_type = AdtScoreData<>;
+    using data_layout = AdtScoreData<>;
 
     template<typename Batch>
     static auto batch_sizes(const Batch& batch, const knobs&) {
       const int ligands = batch.num_ligands;
       const int atoms = batch.batch_max_atoms;
-      return std::array<typename data_layout_type::size_type, data_layout_type::blocksNumber>{
+      return std::array<typename data_layout::size_type, data_layout::blocksNumber>{
           ligands * atoms, ligands + 1, ligands * atoms * atoms};
     }
   };

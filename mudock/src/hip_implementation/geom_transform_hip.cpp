@@ -4,6 +4,7 @@
 #include <mudock/hip_implementation/hip_utils.hpp>
 #include <mudock/log.hpp>
 #include <mudock/hip_implementation/mutate.hpp>
+#include <mudock/molecule.hpp>
 #include <mudock/utils.hpp>
 
 namespace mudock {

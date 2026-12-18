@@ -1,7 +1,7 @@
 #pragma once
 
 #include <mudock/batch.hpp>
-#include <mudock/compute/genetic.hpp>
+#include <mudock/compute/stages/genetic.hpp>
 #include <mudock/cpp_implementation/queue_cpp.hpp>
 
 namespace mudock {

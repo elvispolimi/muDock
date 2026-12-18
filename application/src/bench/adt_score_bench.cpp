@@ -5,7 +5,7 @@
 #include <fstream>
 #include <memory>
 #include <mudock/compute/manager.hpp>
-#include <mudock/compute/pipeline.hpp>
+#include <mudock/compute/pipelines/adt_score_pipeline.hpp>
 #include <mudock/format/reader.hpp>
 #include <mudock/format/supported_format.hpp>
 #include <mudock/log.hpp>

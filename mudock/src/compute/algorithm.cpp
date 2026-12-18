@@ -1,7 +1,7 @@
 #include <algorithm>
 #include <cctype>
 #include <mudock/compute/algorithm.hpp>
-#include <mudock/compute/pipeline_selector.hpp>
+#include <mudock/compute/pipelines/pipeline_selector.hpp>
 #include <string>
 
 namespace mudock {
