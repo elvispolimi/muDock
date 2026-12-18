@@ -26,6 +26,9 @@ Required:
 - Boost (components: `program_options`, `graph`, `context`)
 - oneTBB
 - RDKit (C++ libraries: GraphMol and FileParsers)
+- CoordGen and MAEParser (RDKit FileParsers link dependencies)
+- Eigen3 (required by the RDKit CMake package)
+- Python NumPy headers (required by the RDKit FileParsers CMake target)
 
 Required when using the bundled CMake presets:
 - Ninja

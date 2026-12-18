@@ -30,8 +30,12 @@ jobs:
             ninja-build \
             pkg-config \
             libboost-all-dev \
+            libcoordgen-dev \
+            libeigen3-dev \
+            libmaeparser-dev \
             librdkit-dev \
-            libtbb-dev
+            libtbb-dev \
+            python3-numpy
 
       - name: Configure
         run: cmake --preset ci-cpu-debug
