@@ -18,6 +18,12 @@
 #include <unordered_set>
 #include <utility>
 #include <vector>
+#include <mudock/compute/reorder_buffer.hpp>
+
+
+#ifndef MUDOCK_MPI_MAX_STOLEN_LIGANDS
+  #define MUDOCK_MPI_MAX_STOLEN_LIGANDS 1000
+#endif
 
 namespace mudock {
 
@@ -299,9 +305,13 @@ namespace mudock {
         // give away half of our queue: reply = [n, start_0, end_0, ..., done set]
         auto& [reply_send, reply] = pending_replies.emplace_back(MPI_REQUEST_NULL, std::vector<std::uint64_t>{0});
         if (request[0] == STEAL) {
+
+#ifndef MUDOCK_MPI_STEAL_FROM_ROB
+          // QUEUE (CPU) POLICY: give away half of the input queue
           const std::size_t queued = input_stack->size();
           const std::size_t to_give = queued > 2 ? queued / 2 : 0;
           reply.reserve(1 + 2 * to_give + known_workers_done.size());
+
           for (std::size_t i = 0; i < to_give; ++i) {
             // non-blocking: the other workers may have emptied the queue after the size() check
             auto ligand = input_stack->try_dequeue();
@@ -311,6 +321,22 @@ namespace mudock {
             reply.push_back(ligand->file_begin());
             reply.push_back(ligand->file_end());
           }
+
+#else
+          // ROB (GPU) POLICY: give away (up to max_stolen_ligands) ligands of the highest non-empty bucket of the
+          // reorder buffer. They have not been docked yet, so the thief re-reads them from the file
+          constexpr int max_stolen_ligands = MUDOCK_MPI_MAX_STOLEN_LIGANDS;
+          auto [stolen, is_valid]          = rob->remove_ligands(max_stolen_ligands);
+          if (is_valid) {
+            reply.reserve(1 + 2 * static_cast<std::size_t>(stolen.num_ligands) + known_workers_done.size());
+            for (int i = 0; i < stolen.num_ligands; ++i) {
+              const auto& ligand = stolen.molecules[static_cast<std::size_t>(i)];
+              reply.push_back(ligand->file_begin());
+              reply.push_back(ligand->file_end());
+            }
+          }
+#endif
+
           reply[0] = (reply.size() - 1) / 2;
           if (reply[0] > 0) {
             info("Worker ", id, " got stolen ", reply[0], " ligands from worker ", thief);

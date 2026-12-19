@@ -227,6 +227,19 @@ set(MUDOCK_STAGE_BUCKET_OVERRIDE "" CACHE STRING
     "Override stage bucket size (optional integer)")
 set(MUDOCK_STAGE_BUCKET_MULTIPLE_OVERRIDE "" CACHE STRING
     "Override stage bucket scaling factor (optional real > 0)")
+
+# Testing aid for CPU-only clusters: CPU workers behave like GPU workers, i.e. they accumulate ligands in the
+# reorder buffer until a bucket of MUDOCK_SIMULATED_GPU_BUCKET ligands is full, and the MPI work stealing
+# gives away ligands from the reorder buffer (GPU policy) instead of from the input queue.
+option(MUDOCK_SIMULATE_GPU "Make CPU workers accumulate GPU-sized batches (testing only)" OFF)
+set(MUDOCK_SIMULATED_GPU_BUCKET "1000" CACHE STRING
+    "Bucket size used by MUDOCK_SIMULATE_GPU (ignored if MUDOCK_STAGE_BUCKET_OVERRIDE is set)")
+set(MUDOCK_MPI_MAX_STOLEN_LIGANDS "1000" CACHE STRING
+    "Maximum number of ligands given away by a single steal reply (rob policy)")
+if(MUDOCK_SIMULATE_GPU AND MUDOCK_STAGE_BUCKET_OVERRIDE STREQUAL "")
+  # normal variable: shadows the (empty) cache entry without touching it
+  set(MUDOCK_STAGE_BUCKET_OVERRIDE "${MUDOCK_SIMULATED_GPU_BUCKET}")
+endif()
 set(MUDOCK_STAGE_BUCKET_POLICY "${MUDOCK_DEFAULT_STAGE_BUCKET_POLICY}" CACHE STRING
     "Stage bucket policy: DEVICE_ALIGNED|SM_ALIGNED|MAX_UTILIZATION")
 set_property(CACHE MUDOCK_STAGE_BUCKET_POLICY PROPERTY STRINGS DEVICE_ALIGNED
@@ -592,6 +605,10 @@ endif()
 if(MUDOCK_ENABLE_STAGE_BUCKET_TRACE)
   mudock_print_config("Stage bucket trace" "${MUDOCK_ENABLE_STAGE_BUCKET_TRACE}"
                       "MUDOCK_ENABLE_STAGE_BUCKET_TRACE")
+endif()
+if(MUDOCK_SIMULATE_GPU)
+  mudock_print_config("Simulate GPU (steal from rob)" "${MUDOCK_SIMULATE_GPU}"
+                      "MUDOCK_SIMULATE_GPU")
 endif()
 if(NOT MUDOCK_STAGE_BUCKET_OVERRIDE STREQUAL "")
   mudock_print_config("Stage bucket override" "${MUDOCK_STAGE_BUCKET_OVERRIDE}"

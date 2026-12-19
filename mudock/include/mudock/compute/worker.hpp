@@ -45,6 +45,9 @@ namespace mudock {
 #endif
 
     void process(batch<static_molecule>& b) {
+#ifdef MUDOCK_SIMULATE_GPU
+      info("Rank ", id, " processing batch of ", b.num_ligands, " ligands (max atoms ", b.batch_max_atoms, ")");
+#endif
       if (in_flight_ligands != nullptr) {
         in_flight_ligands->fetch_add(b.num_ligands, std::memory_order_relaxed);
       }
@@ -66,7 +69,7 @@ namespace mudock {
 
     // add a ligand to the reorder buffer and process the batch if it is full
     void consume(std::unique_ptr<static_molecule> ligand) {
-      auto [new_batch, is_valid] = rob->add_ligand(id, std::move(ligand));
+      auto [new_batch, is_valid] = rob->add_ligand(std::move(ligand));
       if (is_valid) {
         process(new_batch);
       }

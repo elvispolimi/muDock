@@ -306,8 +306,12 @@ target_compile_options(
 # Ensure cache-driven compile definitions are applied to the target so custom
 # SYCL compile commands can see them via COMPILE_DEFINITIONS.
 if(MUDOCK_ENABLE_MPI)
-  target_compile_definitions(libmudock PUBLIC MUDOCK_USE_MPI)
+  target_compile_definitions(libmudock PUBLIC MUDOCK_USE_MPI
+                             MUDOCK_MPI_MAX_STOLEN_LIGANDS=${MUDOCK_MPI_MAX_STOLEN_LIGANDS})
   target_link_libraries(libmudock PUBLIC MPI::MPI_CXX)
+endif()
+if(MUDOCK_SIMULATE_GPU)
+  target_compile_definitions(libmudock PUBLIC MUDOCK_SIMULATE_GPU MUDOCK_MPI_STEAL_FROM_ROB)
 endif()
 if(MUDOCK_ENABLE_KERNEL_LOCK)
   target_compile_definitions(libmudock PUBLIC MUDOCK_KERNEL_LOCK)

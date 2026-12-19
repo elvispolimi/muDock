@@ -77,6 +77,33 @@ namespace mudock {
       }
     }
 
+    // remove up to N ligands from the highest (i.e. largest molecules) non-empty bucket. The ligands are taken
+    // from the tail of the bucket, the remaining ones stay in the buffer. Returns false if every bucket is empty
+    std::pair<batch<T>, bool> remove_ligands(const int N) {
+      std::lock_guard lock{mutex};
+      if (N <= 0) {
+        return std::make_pair(batch<T>{}, false);
+      }
+      for (auto i = static_cast<int>(get_num_atom_clusters()) - 1; i >= 0; --i) {
+        auto& cluster = clusters[static_cast<std::size_t>(i)];
+        if (cluster.num_ligands <= 0) {
+          continue;
+        }
+        const auto to_take = std::min(N, cluster.num_ligands);
+        batch<T> result;
+        result.batch_max_atoms    = cluster.batch_max_atoms;
+        result.batch_max_rotamers = cluster.batch_max_rotamers;
+        for (int j = 0; j < to_take; ++j) {
+          result.molecules[static_cast<std::size_t>(j)] =
+              std::move(cluster.molecules[static_cast<std::size_t>(cluster.num_ligands - 1 - j)]);
+        }
+        cluster.num_ligands -= to_take;
+        result.num_ligands   = to_take;
+        return std::make_pair(std::move(result), true);
+      }
+      return std::make_pair(batch<T>{}, false);
+    }
+
     // add the molecule to a batch. If the batch is full, return it
     std::pair<batch<T>, bool> add_ligand(std::unique_ptr<T> new_molecule) {
       std::lock_guard lock{mutex};
