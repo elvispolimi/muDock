@@ -1,6 +1,6 @@
 #include <mudock/compute/devices_memory.hpp>
 #include <mudock/sycl_implementation/genetic_sycl.hpp>
-#include <mudock/sycl_implementation/invoke_kernel_sycl.hpp>
+#include <mudock/sycl_implementation/queue_sycl_kernels.hpp>
 #include <mudock/sycl_implementation/sycl_random.hpp>
 #include <mudock/utils.hpp>
 #include <sycl/sycl.hpp>

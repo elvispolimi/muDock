@@ -238,6 +238,8 @@ namespace mudock {
                                           dimensions.size_x(),
                                           dimensions.size_xy(),
                                           dimensions.size_xyz(),
+                                          grid.get_inv_resolution(),
+                                          grid.get_smoothing(),
                                           scores.scores().data(),
                                           this->data->get_queue());
       kernel();
@@ -287,6 +289,12 @@ namespace mudock {
       for (int ligand_index{0}; ligand_index < batch_ligands; ++ligand_index) {
         auto &ligand          = *batch.molecules[ligand_index];
         const int score_index = ligand_index * scores_per_ligand;
+        // AD4's torsional free-energy term uses the PDBQT TORSDOF field, which
+        // can differ from the rotatable bonds represented in the parsed tree.
+        const auto torsion_correction =
+            static_cast<fp_type>(ligand.torsdof() - ligand.num_rotamers()) * autodock_parameters::coeff_tors;
+        for (int score_offset = 0; score_offset < scores_per_ligand; ++score_offset)
+          score_view.scores()[score_index + score_offset] += torsion_correction;
         ligand.properties.assign(property_type::SCORE, std::to_string(score_view.scores()[score_index]));
       }
     };

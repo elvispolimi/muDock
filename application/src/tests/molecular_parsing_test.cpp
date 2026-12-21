@@ -47,6 +47,7 @@ int main() {
   assert(molecule.autodock_type(0) == mudock::autodock_ff::C);
   assert(std::abs(molecule.charge(0) + 0.1F) < 1e-6F);
   assert(prepared_ligand.Rii(0) == mudock::get_description(mudock::autodock_ff::C).Rii);
+  assert(prepared_ligand.get_Rii().size() == 2);
 
   bool rejected_unprepared = false;
   try {
@@ -72,8 +73,9 @@ int main() {
   const auto mol2_molecule =
       mudock::parser<mudock::supported_format::MOL2, mudock::static_molecule>(mol2_record);
   assert(mol2_molecule.num_atoms() == 2 && mol2_molecule.num_bonds() == 1);
+  assert(mol2_molecule.elements(0) == mudock::element::C);
   assert(mol2_molecule.atom_name(0) == "C1");
-  assert(mol2_molecule.sybyl_type(0) == mudock::sybyl_atom_type::C_3);
+  assert(std::abs(mol2_molecule.charge(0) + 0.25F) < 1e-6F);
   assert(std::abs(mol2_molecule.charge(1) - 0.25F) < 1e-6F);
   assert(std::abs(mol2_molecule.x(1) - 1.5F) < 1e-6F);
 

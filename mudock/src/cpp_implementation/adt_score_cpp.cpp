@@ -26,6 +26,26 @@ namespace mudock {
     return value;
     }
 
+    fp_type smoothed_vdw_hbond(const fp_type cA, const fp_type cB, const int xB, const fp_type distance, const fp_type smoothing) {
+      // AD4 samples the radial potential every 1/A_DIV Å in a window of width
+      // r_smooth centered on the pair distance, then uses the lowest sample.
+      // This reduces sensitivity to tiny coordinate changes and must match
+      // the sampled-table behavior used by AutoDock4.
+      const auto lower = std::max(fp_type{0}, distance - smoothing / fp_type{2});
+      const auto upper = distance + smoothing / fp_type{2};
+      const auto first = std::max(0, static_cast<int>(lower * autodock_internal::A_DIV));
+      const auto last  = std::min(autodock_internal::NEINT - 1, static_cast<int>(upper * autodock_internal::A_DIV));
+      fp_type energy = autodock_internal::EINTCLAMP;
+      for (int i = first; i <= last; ++i) {
+        const auto r = static_cast<fp_type>(i) / autodock_internal::A_DIV;
+        if (i == 0) continue;
+        const fp_type rA = static_cast<fp_type>(std::pow(static_cast<double>(r), autodock_internal::xA_default));
+        const fp_type rB = static_cast<fp_type>(std::pow(static_cast<double>(r), xB));
+        energy = std::min(energy, cA / rA - cB / rB);
+      }
+      return energy;
+    }
+
     void calc_energy(const int batch_atoms,
                      const int batch_ligands,
                      const int scores_per_ligand,
@@ -51,6 +71,8 @@ namespace mudock {
                      const int map_index_x,
                      const int map_index_xy,
                      const int map_index_xyz,
+                     const fp_type inv_spacing,
+                     const fp_type smoothing,
                      fp_type *__restrict__ scores_b) {
     for (int ligand_index{0}; ligand_index < batch_ligands; ++ligand_index) {
       const int atom_stride  = ligand_index * batch_atoms;
@@ -93,7 +115,7 @@ namespace mudock {
             const auto diff_y      = coord[1] - center[1];
             const auto diff_z      = coord[2] - center[2];
             const fp_type dist     = diff_x * diff_x + diff_y * diff_y + diff_z * diff_z;
-            const fp_type epenalty = dist * ENERGYPENALTY;
+            const fp_type epenalty = dist * autodock_score::ENERGYPENALTY;
             elect_total_trilinear += epenalty;
             emap_total_trilinear += epenalty;
           } else {
@@ -155,7 +177,7 @@ namespace mudock {
             const auto diff_y                =  data_y_l[a1] -  data_y_l[a2];
             const auto diff_z                =  data_z_l[a1] -  data_z_l[a2];
             const fp_type distance_two       = diff_x * diff_x + diff_y * diff_y + diff_z * diff_z;
-            const fp_type distance_two_clamp = std::max(distance_two, RMIN_ELEC_SQUARE);
+            const fp_type distance_two_clamp = std::max(distance_two, autodock_score::RMIN_ELEC_SQUARE);
             const fp_type distance           = std::sqrt(distance_two_clamp);
 
             //  Calculate  Electrostatic  Energy
@@ -165,33 +187,29 @@ namespace mudock {
                     (fp_type{1} + mehler_solmajer::rk * std::exp(mehler_solmajer::lambda_B * distance));
             const fp_type r_dielectric = fp_type{1} / (distance * epsilon);
             const fp_type e_elec =
-                charge_l[a1] * charge_l[a2] * ELECSCALE * autodock_parameters::coeff_estat * r_dielectric;
+                charge_l[a1] * charge_l[a2] * autodock_score::ELECSCALE * autodock_parameters::coeff_estat * r_dielectric;
             elect_total_eintcal += e_elec;
 
             // Calcuare desolv
-            const fp_type nb_desolv = (vol_l[a2] * (solpar_l[a1] + qsolpar * std::fabs(charge_l[a1])) +
-                                       vol_l[a1] * (solpar_l[a2] + qsolpar * std::fabs(charge_l[a2])));
+            const fp_type nb_desolv = (vol_l[a2] * (solpar_l[a1] + autodock_score::qsolpar * std::fabs(charge_l[a1])) +
+                                       vol_l[a1] * (solpar_l[a2] + autodock_score::qsolpar * std::fabs(charge_l[a2])));
 
             const fp_type e_desolv = autodock_parameters::coeff_desolv *
-                                     std::exp(fp_type{-0.5} / (sigma_square) *distance_two_clamp) * nb_desolv;
+                                     std::exp(fp_type{-0.5} / (autodock_score::sigma_square) *distance_two_clamp) * nb_desolv;
             dmap_total_eintcal += e_desolv;
             fp_type e_vdW_Hb{0};
-            if (distance_two_clamp < nbc2) {
+            if (distance_two_clamp < autodock_internal::NBC2) {
               //  Find internal energy parameters, i.e.  epsilon and r-equilibrium values...
               //  Lennard-Jones and Hydrogen Bond Potentials
               // This can be precomputed as in intnbtable.cc
-              const int xA = xA_default;
+              const int xA = autodock_internal::xA_default;
               const int xB = nonbond_xB_l[i];
 
               if (xA != xB) {
                 const fp_type cA = nonbond_cA_l[i];
                 const fp_type cB = nonbond_cB_l[i];
 
-                const auto log_distance = std::log(distance);
-                const fp_type rA        = std::exp(static_cast<fp_type>(xA) * log_distance);
-                const fp_type rB        = std::exp(static_cast<fp_type>(xB) * log_distance);
-
-                e_vdW_Hb = std::min(EINTCLAMP, (cA / rA - cB / rB));
+                e_vdW_Hb = smoothed_vdw_hbond(cA, cB, xB, distance, smoothing);
               }
             }
             emap_total_eintcal += e_vdW_Hb;
@@ -235,6 +253,8 @@ namespace mudock {
                                       map_index_x,
                                       map_index_xy,
                                       map_index_xyz,
+                                      inv_spacing,
+                                      smoothing,
                                       scores_b);
   }
 } // namespace mudock

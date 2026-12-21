@@ -356,7 +356,6 @@ if(NOT MUDOCK_GENETIC_BUCKET_COMBINE STREQUAL "MIN"
 endif()
 
 # OpenMP
-option(MUDOCK_ENABLE_OMP "Enable OpenMP" OFF)
 option(MUDOCK_ENABLE_OMP_OFFLOAD "Enable OpenMP kernel offload" OFF)
 option(
   MUDOCK_ENABLE_FAST
@@ -374,23 +373,16 @@ if(NOT MUDOCK_ENABLE_FAST AND CMAKE_BUILD_TYPE STREQUAL "Release")
   set(MUDOCK_ENABLE_FAST ON)
 endif()
 
-if(MUDOCK_ENABLE_OMP OR MUDOCK_ENABLE_OMP_OFFLOAD)
+if(MUDOCK_ENABLE_OMP_OFFLOAD)
   find_package(OpenMP REQUIRED)
 endif()
 
 if(MUDOCK_ENABLE_OMP_OFFLOAD)
-  if(NOT MUDOCK_ENABLE_HIP
-     AND NOT MUDOCK_ENABLE_CUDA
-     AND NOT MUDOCK_ENABLE_SYCL)
-    if(GPU_PLATFORM STREQUAL "nvidia" OR GPU_PLATFORM STREQUAL "amd")
-      set(OMP_TARGET "${MUDOCK_GPU_ARCHITECTURES}")
-    else()
-      # Set to use the CPU
-      set(OMP_TARGET "cpu")
-    endif()
-
-  else()
+  if(MUDOCK_ENABLE_HIP OR MUDOCK_ENABLE_CUDA OR MUDOCK_ENABLE_SYCL)
     message(FATAL_ERROR "Enable only one parallel framework at a time.")
+  endif()
+  if(NOT GPU_PLATFORM STREQUAL "nvidia" AND NOT GPU_PLATFORM STREQUAL "amd")
+    message(FATAL_ERROR "OpenMP offload requires a supported GPU platform (nvidia or amd)")
   endif()
 endif()
 
@@ -468,10 +460,13 @@ set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 # ### Handle third party dependenies
 # ##############################################################################
 
-# Third-party libraries that must be manually installed
-find_package(Boost QUIET CONFIG COMPONENTS program_options graph)
+# Boost program_options/graph are muDock's direct dependencies. In some
+# environments, RDKit's exported targets reference Boost::system/serialization/
+# iostreams without creating those component targets in rdkit-config.cmake.
+# Request them here as a workaround before importing RDKit's targets.
+find_package(Boost QUIET CONFIG COMPONENTS program_options graph system serialization iostreams)
 if(NOT Boost_FOUND)
-  find_package(Boost REQUIRED COMPONENTS program_options graph)
+  find_package(Boost REQUIRED COMPONENTS program_options graph system serialization iostreams)
 endif()
 find_package(RDKit CONFIG REQUIRED)
 set(CMAKE_ENABLE_EXPORTS ON)
@@ -672,13 +667,8 @@ if(MUDOCK_ENABLE_SYCL)
   endif()
 endif()
 
-mudock_print_config("Enable OpenMP" "${MUDOCK_ENABLE_OMP}" "MUDOCK_ENABLE_OMP")
 mudock_print_config("Enable OpenMP Offload" "${MUDOCK_ENABLE_OMP_OFFLOAD}"
                     "MUDOCK_ENABLE_OMP_OFFLOAD")
-
-if(MUDOCK_ENABLE_OMP_OFFLOAD)
-  mudock_print_config("Target OpenMP architecture" "${OMP_TARGET}" "OMP_TARGET")
-endif()
 
 mudock_print_config("Enable MPI" "${MUDOCK_ENABLE_MPI}" "MUDOCK_ENABLE_MPI")
 

@@ -66,14 +66,9 @@ namespace {
 
 int main(int argc, char** argv) {
   const auto args                         = parse_command_line_arguments(argc, argv);
-  if (args.scoring == mudock::scoring_function::ADT && !args.dpf_path)
-    throw std::invalid_argument("AutoDock scoring requires --dpf with precomputed AutoGrid maps");
-  if (args.scoring == mudock::scoring_function::ADT &&
-      mudock::parse_supported_format(args.ligand_path) != mudock::supported_format::PDBQT)
-    throw std::invalid_argument("AutoDock scoring requires preprocessed .pdbqt ligand input");
+  const auto in_format                    = validate_scoring_inputs(args);
   std::optional<mudock::byte_range> range = std::nullopt;
   std::optional<int> rank                 = std::nullopt;
-  const auto in_format                    = mudock::parse_supported_format(args.ligand_path);
 
 #ifdef MUDOCK_USE_MPI
   MPI_Init(&argc, &argv);

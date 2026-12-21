@@ -67,7 +67,8 @@ int main(int argc, char* argv[]) {
     std::ofstream dpf(invalid_dpf);
     dpf << "fld truncated.fld\n";
     std::ofstream fld(test_dir / "truncated.fld");
-    fld << "dim1=2\ndim2=2\ndim3=2\n"
+    fld << "#SPACING 1.0\n"
+           "dim1=2\ndim2=2\ndim3=2\n"
            "coord 1 file=coords.xyz filetype=ascii offset=0\n"
            "label=A-affinity\nlabel=Electrostatics\nlabel=Desolvation\n"
            "variable 1 file=A.map filetype=ascii skip=6\n"

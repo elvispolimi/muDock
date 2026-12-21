@@ -6,6 +6,10 @@
 #include <mudock/gh_implementation/gh_implementation.hpp>
 #include <mudock/hip_implementation/hip_implementation.hpp>
 #include <mudock/implementation_types.hpp>
+#ifdef MUDOCK_USE_OMP_OFFLOAD
+  #include <mudock/omp_implementation/queue_omp.hpp>
+  #include <mudock/omp_implementation/omp_implementation.hpp>
+#endif
 #include <mudock/sycl_implementation/sycl_implementation.hpp>
 #include <mudock/xsimd_implementation/xsimd_implementation.hpp>
 
@@ -59,6 +63,12 @@ namespace mudock {
     using type = kernel_type_traits_impl<implementation_type::SYCL, queue_sycl>::type;
   };
 #endif
+#ifdef MUDOCK_USE_OMP_OFFLOAD
+  template<>
+  struct kernel_type_traits<implementation_type::OMP> {
+    using type = kernel_type_traits_impl<implementation_type::OMP, queue_omp>::type;
+  };
+#endif
 
   static constexpr int num_cpu_kernel_type() {
     return 1
@@ -93,6 +103,9 @@ namespace mudock {
 #ifdef MUDOCK_USE_SYCL
            + 1
 #endif
+#ifdef MUDOCK_USE_OMP_OFFLOAD
+           + 1
+#endif
         ;
   }
   static constexpr std::array<implementation_type, num_gpu_kernel_type()> gpu_kernel_type{
@@ -104,6 +117,9 @@ namespace mudock {
 #endif
 #ifdef MUDOCK_USE_SYCL
       implementation_type::SYCL,
+#endif
+#ifdef MUDOCK_USE_OMP_OFFLOAD
+      implementation_type::OMP,
 #endif
   };
 

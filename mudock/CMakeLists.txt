@@ -29,6 +29,7 @@ list(
   "${header_path}/${header_prefix}/compute/threadpool.hpp"
   "${header_path}/${header_prefix}/compute/worker.hpp"
   "${header_path}/${header_prefix}/compute/queue.hpp"
+  "${header_path}/${header_prefix}/compute/ordered_submission.hpp"
   "${header_path}/${header_prefix}/data_formats/adt_score_soa.hpp"
   "${header_path}/${header_prefix}/data_formats/batch_soa.hpp"
   "${header_path}/${header_prefix}/data_formats/coordinates_soa.hpp"
@@ -222,10 +223,8 @@ if(MUDOCK_ENABLE_SYCL)
     "${header_path}/${header_prefix}/sycl_implementation/queue_sycl.hpp"
     "${header_path}/${header_prefix}/sycl_implementation/adt_score_sycl.hpp"
     "${header_path}/${header_prefix}/sycl_implementation/genetic_sycl.hpp"
-    "${header_path}/${header_prefix}/sycl_implementation/invoke_kernel_sycl.hpp"
-    "${header_path}/${header_prefix}/sycl_implementation/queue_sycl_impl.hpp"
+    "${header_path}/${header_prefix}/sycl_implementation/queue_sycl_kernels.hpp"
     "${header_path}/${header_prefix}/sycl_implementation/sycl_kernel_lock.hpp"
-    "${header_path}/${header_prefix}/sycl_implementation/invoke_kernel_sycl.hpp"
     "${header_path}/${header_prefix}/sycl_implementation/mutate.hpp"
     "${header_path}/${header_prefix}/sycl_implementation/sycl_random.hpp"
     "${header_path}/${header_prefix}/sycl_implementation/geom_transform_sycl.hpp"
@@ -237,35 +236,18 @@ if(MUDOCK_ENABLE_SYCL)
       "${source_path}/sycl_implementation/genetic_sycl.cpp"
       "${source_path}/sycl_implementation/geom_transform_sycl.cpp"
       "${source_path}/sycl_implementation/sycl_random.cpp"
-      "${source_path}/sycl_implementation/sycl_kernel_lock.cpp"
   )
 endif()
 
 # declare the OpenMP sources
 if(MUDOCK_ENABLE_OMP_OFFLOAD)
-  list(
-    APPEND
-    header_files
-    "${header_path}/${header_prefix}/omp_implementation/omp_manager.hpp"
-    "${header_path}/${header_prefix}/omp_implementation/calc_energy.hpp"
-    "${header_path}/${header_prefix}/omp_implementation/mutate.hpp"
-    "${header_path}/${header_prefix}/omp_implementation/geometric_transformations.hpp"
-    "${header_path}/${header_prefix}/omp_implementation/omp_random.hpp"
-    "${header_path}/${header_prefix}/omp_implementation/omp_object.hpp"
-    "${header_path}/${header_prefix}/omp_implementation/omp_wrapper.hpp"
-    "${header_path}/${header_prefix}/omp_implementation/omp_worker.hpp"
-    "${header_path}/${header_prefix}/omp_implementation/omp_batch_sizer.hpp"
-    "${header_path}/${header_prefix}/omp_implementation/virtual_screen.hpp"
-    "${header_path}/${header_prefix}/omp_implementation/evaluate_fitness.hpp")
-  list(
-    APPEND
-    source_files
-    "${source_path}/omp_implementation/omp_manager.cpp"
-    "${source_path}/omp_implementation/omp_random.cpp"
-    "${source_path}/omp_implementation/omp_worker.cpp"
-    "${source_path}/omp_implementation/omp_batch_sizer.cpp"
-    "${source_path}/omp_implementation/virtual_screen.cpp"
-    "${source_path}/omp_implementation/evaluate_fitness.cpp")
+  list(APPEND header_files
+       "${header_path}/${header_prefix}/omp_implementation/queue_omp.hpp"
+       "${header_path}/${header_prefix}/omp_implementation/omp_implementation.hpp")
+  list(APPEND source_files
+       "${source_path}/omp_implementation/adt_score_omp.cpp"
+       "${source_path}/omp_implementation/geom_transform_omp.cpp"
+       "${source_path}/omp_implementation/genetic_omp.cpp")
 endif()
 
 # ##############################################################################
@@ -286,7 +268,7 @@ set_target_properties(
              CXX_EXTENSIONS OFF
              POSITION_INDEPENDENT_CODE ON)
 target_link_libraries(libmudock PUBLIC TBB::tbb RDKit::FileParsers RDKit::GraphMol)
-if(NOT MUDOCK_ENABLE_OMP)
+if(NOT MUDOCK_ENABLE_OMP_OFFLOAD)
   target_compile_options(libmudock PRIVATE -Wno-unknown-pragmas)
 endif()
 
@@ -469,39 +451,35 @@ endif()
 
 # check if we need to activate the compilation flag that signals OpenMP
 if(MUDOCK_ENABLE_OMP_OFFLOAD)
-  target_compile_definitions(libmudock PUBLIC MUDOCK_USE_OMP)
+  target_compile_definitions(libmudock PUBLIC MUDOCK_USE_OMP_OFFLOAD)
   target_link_libraries(libmudock PUBLIC OpenMP::OpenMP_CXX)
 
-  # Enable offloading to AMD GPUs using Clang
-  if(NOT OMP_TARGET EQUAL "cpu")
-    if("${CMAKE_CXX_COMPILER_ID}" MATCHES "Clang")
-      if(GPU_PLATFORM STREQUAL "nvidia")
-        target_compile_options(libmudock PRIVATE "-fopenmp")
-        target_compile_options(libmudock PRIVATE "-fopenmp-targets=nvptx64")
-        # target_compile_options(libmudock PRIVATE "-Xopenmp-target=nvptx64")
-      elseif(GPU_PLATFORM STREQUAL "amd")
-        target_compile_options(libmudock PRIVATE "-fopenmp")
-        target_compile_options(libmudock
-                               PRIVATE "-fopenmp-targets=amdgcn-amd-amdhsa")
-        # target_compile_options(libmudock PRIVATE
-        # "-Xopenmp-target=amdgcn-amd-amdhsa")
-      endif()
-      target_compile_options(libmudock
-                             PRIVATE "--offload-arch=${GPU_ARCHITECTURE}")
-    elseif("${CMAKE_CXX_COMPILER_ID}" MATCHES "GNU")
-      # TODO test with GCC, check also if GCC supports this
-      message(FATAL_ERROR "muDock does not support GCC and OpenMP offloading")
-      # if(GPU_PLATFORM STREQUAL "cuda") target_compile_options(libmudock
-      # PRIVATE "-fopenmp") target_compile_options(libmudock PRIVATE
-      # "-foffload=nvptx-none") target_compile_options(libmudock PRIVATE
-      # "-foffload-options=nvptx-none=-march=${GPU_ARCHITECTURE}")
-      # elseif(GPU_PLATFORM STREQUAL "amd") target_compile_options(libmudock
-      # PRIVATE "-fopenmp") target_compile_options(libmudock PRIVATE
-      # "-foffload=amdgcn-amdhsa") target_compile_options(libmudock PRIVATE
-      # "-foffload-options=amdgcn-amdhsa=-march=${GPU_ARCHITECTURE}") endif()
-    else()
-      message(FATAL_ERROR "Not support OpenMP compiler")
+  # Configure compiler-specific OpenMP GPU offload flags.
+  if("${CMAKE_CXX_COMPILER_ID}" MATCHES "Clang")
+    if(GPU_PLATFORM STREQUAL "nvidia")
+      set(_mudock_omp_target "nvptx64")
+    elseif(GPU_PLATFORM STREQUAL "amd")
+      set(_mudock_omp_target "amdgcn-amd-amdhsa")
     endif()
+    target_compile_options(libmudock PRIVATE "-fopenmp"
+                                             "-fopenmp-targets=${_mudock_omp_target}"
+                                             "--offload-arch=${GPU_ARCHITECTURE}")
+  elseif("${CMAKE_CXX_COMPILER_ID}" MATCHES "GNU")
+    if(GPU_PLATFORM STREQUAL "nvidia")
+      set(_mudock_omp_target "nvptx-none")
+    elseif(GPU_PLATFORM STREQUAL "amd")
+      set(_mudock_omp_target "amdgcn-amdhsa")
+    endif()
+    target_compile_options(
+      libmudock PRIVATE "-foffload=${_mudock_omp_target}"
+                        "-foffload-options=${_mudock_omp_target}=-march=${GPU_ARCHITECTURE}"
+                        "-foffload-options=${_mudock_omp_target}=-lm")
+    target_link_options(libmudock INTERFACE
+                        "-fopenmp"
+                        "-foffload=${_mudock_omp_target}"
+                        "-foffload-options=${_mudock_omp_target}=-lm")
+  else()
+    message(FATAL_ERROR "OpenMP GPU offload requires GCC or Clang")
   endif()
 endif()
 
@@ -519,11 +497,6 @@ if(MUDOCK_ENABLE_SYCL)
   add_dependencies(libmudock sycl_targets)
   target_link_directories(libmudock PUBLIC "${LLVM_LIBRARY_DIRS}")
   target_link_libraries(libmudock PRIVATE sycl)
-endif()
-
-if(MUDOCK_ENABLE_OMP)
-  target_link_libraries(libmudock PRIVATE OpenMP::OpenMP_CXX)
-  target_compile_options(libmudock PRIVATE $<$<COMPILE_LANGUAGE:CXX>:-fopenmp>)
 endif()
 
 # ##############################################################################

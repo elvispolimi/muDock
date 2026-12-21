@@ -17,13 +17,10 @@
 
 int main(int argc, char* argv[]) {
   const auto args = parse_command_line_arguments(argc, argv);
-  if (!args.dpf_path) throw std::invalid_argument("AutoDock scoring requires --dpf with precomputed AutoGrid maps");
-  if (mudock::parse_supported_format(args.ligand_path) != mudock::supported_format::PDBQT)
-    throw std::invalid_argument("AutoDock scoring requires a preprocessed .pdbqt ligand input");
+  const auto in_format = validate_scoring_inputs(args);
   auto grid = std::make_shared<mudock::autodock_grid>(mudock::load_autogrid_maps(*args.dpf_path));
 
   mudock::info("Reading ligand ", args.ligand_path, " ...");
-  const auto in_format = mudock::parse_supported_format(args.ligand_path);
   auto input_queue     = std::make_shared<mudock::safe_queue<mudock::static_molecule>>();
   constexpr_switch<0, mudock::get_num_supported_format(), 1>(
       [&](const auto format_index) {

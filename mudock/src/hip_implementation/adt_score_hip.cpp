@@ -21,14 +21,41 @@
 #define FLATTENED_3D(x, y, z, index_x, index_xy) (index_xy * (z) + (y) * index_x + (x))
 
 namespace mudock {
-  __device__ static constexpr fp_type EINTCLAMP_CUDA{EINTCLAMP};
+  __device__ static constexpr fp_type EINTCLAMP_CUDA{autodock_internal::EINTCLAMP};
   __device__ static constexpr fp_type A{mehler_solmajer::A};
   __device__ static constexpr fp_type B{mehler_solmajer::B};
   __device__ static constexpr fp_type rk{mehler_solmajer::rk};
   __device__ static constexpr fp_type lambda_B{mehler_solmajer::lambda_B};
 
-  __device__ static constexpr fp_type RMIN_ELEC_SQUARE_CUDA = RMIN_ELEC_SQUARE;
-  __device__ static constexpr fp_type sigma_square_cuda     = sigma_square;
+  __device__ static constexpr fp_type RMIN_ELEC_SQUARE_CUDA = autodock_score::RMIN_ELEC_SQUARE;
+  __device__ static constexpr fp_type sigma_square_cuda     = autodock_score::sigma_square;
+
+  __device__ __forceinline__ fp_type smoothed_vdw_hbond_hip(const fp_type cA,
+                                                             const fp_type cB,
+                                                             const int xB,
+                                                             const fp_type distance,
+                                                             const fp_type smoothing) {
+    // AD4 samples the radial potential every 1/A_DIV Å across a window of
+    // width r_smooth centered on the pair distance and takes the minimum.
+    const fp_type half_smoothing = smoothing / fp_type{2};
+    fp_type lower = distance - half_smoothing;
+    if (lower < fp_type{0}) lower = fp_type{0};
+    const fp_type upper = distance + half_smoothing;
+    const int first = static_cast<int>(lower * autodock_internal::A_DIV);
+    int last = static_cast<int>(upper * autodock_internal::A_DIV);
+    if (last >= autodock_internal::NEINT) last = autodock_internal::NEINT - 1;
+
+    fp_type energy = EINTCLAMP_CUDA;
+    for (int i = first; i <= last; ++i) {
+      if (i == 0) continue;
+      const fp_type r = static_cast<fp_type>(i) / autodock_internal::A_DIV;
+      const fp_type rA = powf(r, static_cast<fp_type>(autodock_internal::xA_default));
+      const fp_type rB = powf(r, static_cast<fp_type>(xB));
+      const fp_type candidate = cA / rA - cB / rB;
+      if (candidate < energy) energy = candidate;
+    }
+    return energy;
+  }
 
   __device__ __constant__ fp_type map_min_const[3];
   __device__ __constant__ fp_type map_max_const[3];
@@ -103,6 +130,8 @@ namespace mudock {
                               const int map_index_x,
                               const int map_index_xy,
                               const int map_index_xyz,
+                              const fp_type inv_spacing,
+                              const fp_type smoothing,
                               const fp_type* __restrict__ grid_maps,
                               const int* __restrict__ atom_tex_indexes,
                               fp_type* __restrict__ scores) {
@@ -166,7 +195,7 @@ namespace mudock {
             const auto diff_z          = coord_tex[2] - map_center_const[2];
             const fp_type distance_two = diff_x * diff_x + diff_y * diff_y + diff_z * diff_z;
 
-            const fp_type epenalty = distance_two * ENERGYPENALTY;
+            const fp_type epenalty = distance_two * autodock_score::ENERGYPENALTY;
             elect_total_trilinear += epenalty;
             emap_total_trilinear += epenalty;
           } else {
@@ -236,32 +265,27 @@ namespace mudock {
           //  Calculate  Electrostatic  Energy
           const fp_type epsilon      = A + B / (fp_type{1} + rk * expf(lambda_B * distance));
           const fp_type r_dielectric = fp_type{1} / (distance * epsilon);
-          const fp_type e_elec = a1_c * a2_c * ELECSCALE * autodock_parameters::coeff_estat * r_dielectric;
+          const fp_type e_elec = a1_c * a2_c * autodock_score::ELECSCALE * autodock_parameters::coeff_estat * r_dielectric;
           elect_total_eintcal += e_elec;
 
           // Calcuate desolv
-          const fp_type nb_desolv = (l_vol[a2] * (l_solpar[a1] + qsolpar * fabsf(a1_c)) +
-                                     l_vol[a1] * (l_solpar[a2] + qsolpar * fabsf(a2_c)));
+          const fp_type nb_desolv = (l_vol[a2] * (l_solpar[a1] + autodock_score::qsolpar * fabsf(a1_c)) +
+                                     l_vol[a1] * (l_solpar[a2] + autodock_score::qsolpar * fabsf(a2_c)));
 
           const fp_type e_desolv = autodock_parameters::coeff_desolv *
                                    expf(fp_type{-0.5} / (sigma_square_cuda) *distance_two_clamp) * nb_desolv;
           dmap_total_eintcal += e_desolv;
 
           fp_type e_vdW_Hb{0};
-          if (distance_two_clamp < nbc2) {
-            const int xA = xA_default;
+          if (distance_two_clamp < autodock_internal::NBC2) {
+            const int xA = autodock_internal::xA_default;
             const int xB = l_nonbond_xB[nonbond_list];
 
             if (xA != xB) {
               const fp_type cA = l_nonbond_cA[nonbond_list];
               const fp_type cB = l_nonbond_cB[nonbond_list];
 
-              const auto log_distance = logf(distance);
-              const fp_type rA        = expf(static_cast<fp_type>(xA) * log_distance);
-              const fp_type rB        = expf(static_cast<fp_type>(xB) * log_distance);
-
-              e_vdW_Hb = (cA / rA - cB / rB);
-              e_vdW_Hb = EINTCLAMP_CUDA < e_vdW_Hb ? EINTCLAMP_CUDA : e_vdW_Hb;
+              e_vdW_Hb = smoothed_vdw_hbond_hip(cA, cB, xB, distance, smoothing);
             }
           }
           emap_total_eintcal += e_vdW_Hb;
@@ -296,7 +320,8 @@ namespace mudock {
                     (void*) &nonbond_a2_b,   (void*) &nonbond_cA_b,
                     (void*) &nonbond_cB_b,   (void*) &nonbond_xB_b,
                     (void*) &map_index_x,    (void*) &map_index_xy,
-                    (void*) &map_index_xyz,  (void*) &grid_maps,
+                    (void*) &map_index_xyz,  (void*) &inv_spacing, (void*) &smoothing,
+                    (void*) &grid_maps,
                     (void*) &map_offsets_b,  (void*) &scores_b};
     constexpr_switch_bucket<0, reorder_buffer<static_molecule>::get_num_atom_clusters(), 1>(
         [&](const auto atom_index) {

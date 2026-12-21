@@ -27,7 +27,7 @@ namespace mudock {
     // void launch_kernel(void* f, void* args[] = nullptr, int batch = 0) {
     //   this->launch_kernel_impl(f, args, std::string_view{Region}, batch);
     // }
-    // Allocation requires a null pointer; size is used by backends tracking allocation totals.
+    // Allocation requires a null pointer; the size is passed through for backend APIs.
     virtual void alloc(void**, const size_t)                          = 0;
     virtual void free(void**, const size_t bytes = 0)                  = 0;
     // Default pageable host allocation; GPU queues override this with pinned host memory.
