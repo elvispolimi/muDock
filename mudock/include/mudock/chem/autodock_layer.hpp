@@ -18,32 +18,11 @@ namespace mudock {
 
     explicit autodock_layer(molecule<container_aliases>& _molecule)
         : molecule_layer<container_aliases>(_molecule) {
-      const auto num_atoms = _molecule.num_atoms();
-      mudock::resize(atom_Rii, num_atoms);
-      mudock::resize(atom_vol, num_atoms);
-      mudock::resize(atom_solpar, num_atoms);
-      mudock::resize(atom_epsii, num_atoms);
-      mudock::resize(atom_Rij_hb, num_atoms);
-      mudock::resize(atom_epsij_hb, num_atoms);
-      prepare();
+      resize_atom_data(_molecule.num_atoms());
+      prepare_atom_parameters();
     };
-    autodock_layer(molecule<container_aliases>& _molecule,
-                   std::function<void(autodock_layer<container_aliases>&)> f)
-        : molecule_layer<container_aliases>(_molecule) {
-      const auto num_atoms = _molecule.num_atoms();
-      mudock::resize(atom_Rii, num_atoms);
-      mudock::resize(atom_vol, num_atoms);
-      mudock::resize(atom_solpar, num_atoms);
-      mudock::resize(atom_epsii, num_atoms);
-      mudock::resize(atom_Rij_hb, num_atoms);
-      mudock::resize(atom_epsij_hb, num_atoms);
-      if (!_molecule.has_prepared_types())
-        throw std::invalid_argument("AutoDock scoring requires a preprocessed PDBQT molecule");
-      f(*this);
-    };
-
     [[nodiscard]] inline auto get_Rii() const {
-      return make_span(atom_Rii, *this->get_base_molecule().num_atoms());
+      return make_span(atom_Rii, this->get_base_molecule().num_atoms());
     }
     [[nodiscard]] inline auto get_vol() const {
       return make_span(atom_vol, this->get_base_molecule().num_atoms());
@@ -83,12 +62,7 @@ namespace mudock {
     [[nodiscard]] inline const auto& epsij_hb(const int index) const { return atom_epsij_hb[index]; }
 
     void resize(const int n_atoms, int n_bonds) {
-      mudock::resize(atom_Rii, n_atoms);
-      mudock::resize(atom_vol, n_atoms);
-      mudock::resize(atom_solpar, n_atoms);
-      mudock::resize(atom_epsii, n_atoms);
-      mudock::resize(atom_Rij_hb, n_atoms);
-      mudock::resize(atom_epsij_hb, n_atoms);
+      resize_atom_data(n_atoms);
       molecule<container_aliases>::resize(n_atoms, n_bonds);
     }
 
@@ -127,7 +101,16 @@ namespace mudock {
     atoms_array_type<fp_type> atom_Rij_hb;
     atoms_array_type<fp_type> atom_epsij_hb;
 
-    void prepare() {
+    void resize_atom_data(const int num_atoms) {
+      mudock::resize(atom_Rii, num_atoms);
+      mudock::resize(atom_vol, num_atoms);
+      mudock::resize(atom_solpar, num_atoms);
+      mudock::resize(atom_epsii, num_atoms);
+      mudock::resize(atom_Rij_hb, num_atoms);
+      mudock::resize(atom_epsij_hb, num_atoms);
+    }
+
+    void prepare_atom_parameters() {
       if (!this->get_base_molecule().has_prepared_types())
         throw std::invalid_argument("AutoDock scoring requires a preprocessed PDBQT molecule");
       // fill the atom properties using the autodock force field

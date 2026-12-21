@@ -1,96 +1,49 @@
 
 #include <cstdint>
+#include <cmath>
 #include <mudock/chem/autodock_ligand.hpp>
 #include <mudock/chem/grid_const.hpp>
 #include <mudock/log.hpp>
 #include <mudock/molecule/containers.hpp>
 #include <mudock/molecule/fragments.hpp>
+#include <sstream>
 #include <vector>
 
 namespace mudock {
-  // nonbonds.cc for nbmatrix required by weed_bonds
+  // Match AutoDock4's default nonbonds setup: exclude 1-2, 1-3 and 1-4 pairs.
   void autodock_ligand::nonbonds(md_container<std::vector<uint_fast8_t>, 2>& nbmatrix,
                                  const std::span<const bond> ligand_bond,
                                  const int num_atoms) {
-    //
-    // in "nbmatrix", the values 1 (and 4) mean this pair of atoms will be included in the internal, non-bonded list
-    //                           0                                         ignored
-
-    // set all nonbonds in nbmatrix to 1, except "1-1 interactions" (self interaction)
-    for (int i = 0; i < num_atoms; i++) {
-      for (int j = 0; j < num_atoms; j++) { nbmatrix.get(i, j) = 1; } // j
-      nbmatrix.get(i, i) = 0;                                         /* 2005-01-10 RH & GMM */
+    std::vector<std::vector<int>> neighbors(static_cast<std::size_t>(num_atoms));
+    for (const auto& edge : ligand_bond) {
+      neighbors[edge.source].push_back(edge.dest);
+      neighbors[edge.dest].push_back(edge.source);
     }
 
-    for (auto& bond: ligand_bond) {
-      // Ignore 1-2 Interactions
-      nbmatrix.get(bond.source, bond.dest) = 0;
-      nbmatrix.get(bond.dest, bond.source) = 0;
+    for (int i = 0; i < num_atoms; ++i) {
+      for (int j = 0; j < num_atoms; ++j) nbmatrix.get(i, j) = i == j ? 0 : 1;
     }
 
-    for (auto& bond_1: ligand_bond)
-      for (auto& bond_2: ligand_bond) { // loop over each atom "k" bonded to the current atom "j"
-        int outer_1{0};
-        int outer_2{0};
-        if (bond_1.dest == bond_2.source) {
-          outer_1 = bond_1.source;
-          outer_2 = bond_2.dest;
-        } else if (bond_1.dest == bond_2.dest) {
-          outer_1 = bond_1.source;
-          outer_2 = bond_2.source;
-        } else if (bond_1.source == bond_2.source) {
-          outer_1 = bond_1.dest;
-          outer_2 = bond_2.dest;
-        } else if (bond_1.source == bond_2.dest) {
-          outer_1 = bond_1.dest;
-          outer_2 = bond_2.source;
-        } else
-          continue;
-
-        // Ignore "1-3 Interactions"
-        nbmatrix.get(outer_2, outer_1) = 0;
-        nbmatrix.get(outer_1, outer_2) = 0;
-
-        for (auto& bond_3: ligand_bond) {
-          int outer_3{0};
-          int outer_4{0};
-          if (outer_2 == bond_3.source) {
-            outer_3 = bond_3.dest;
-            outer_4 = outer_1;
-          } else if (outer_2 == bond_3.dest) {
-            outer_3 = bond_3.source;
-            outer_4 = outer_1;
-          } else if (outer_1 == bond_3.source) {
-            outer_3 = bond_1.dest;
-            outer_4 = outer_2;
-          } else if (outer_1 == bond_3.dest) {
-            outer_3 = bond_1.source;
-            outer_4 = outer_2;
-          } else
-            continue;
-          nbmatrix.get(outer_4, outer_3) = 0;
-          nbmatrix.get(outer_3, outer_4) = 0;
+    const auto exclude_pair = [&nbmatrix](const int a, const int b) {
+      nbmatrix.get(a, b) = 0;
+      nbmatrix.get(b, a) = 0;
+    };
+    for (int atom1 = 0; atom1 < num_atoms; ++atom1) {
+      for (const int atom2 : neighbors[atom1]) {
+        exclude_pair(atom1, atom2); // 1-2
+        for (const int atom3 : neighbors[atom2]) {
+          if (atom3 == atom1) continue;
+          exclude_pair(atom1, atom3); // 1-3
+          for (const int atom4 : neighbors[atom3]) {
+            if (atom4 == atom1 || atom4 == atom2) continue;
+            exclude_pair(atom1, atom4); // 1-4
+          }
         }
       }
+    }
   }
 
-  // weedbonds.cc for nonbondlist only for the first group
-  /*___________________________________________________________________________
-  |    ENDBRANCH---TORS---BRANCH---R O O T---BRANCH---ENDBRANCH                |
-  |                                  /              \                          |
-  |                                BRANCH            BRANCH--TORS---ENDBRANCH  |
-  |                                /                  \                        |
-  |                               ENDBRANCH            ENDBRANCH               |
-  |____________________________________________________________________________|
-  |  Eliminate all rigidly bonded atoms:                                       |
-  |                                     * those atoms which are at the ROOT;   |
-  |                                     * atoms between TORS and BRANCH;       |
-  |                                     * atoms between BRANCH and ENDBRANCH.  |
-  |  This is necessary for internal energy calculations.                       |
-  |____________________________________________________________________________|
-  | Weed out bonds in rigid pieces,                                            |
-  |____________________________________________________________________________|
-  */
+  // Match AutoDock4 weedbonds.cc: omit rigid-piece and torsion-adjacent pairs.
   void autodock_ligand::weed_bonds(md_container<std::vector<uint_fast8_t>, 2>& nbmatrix,
                                    const int num_atoms,
                                    const fragments<static_containers>& ligand_fragments) {
@@ -98,33 +51,16 @@ namespace mudock {
 
     for (int j = 0; j < num_atoms; ++j) {
       for (int i = 0; i < num_atoms; ++i) {
-        // Is atom "i" in the same rigid piece as atom "j"?
-        if (ligand_rigid_pieces[i] == ligand_rigid_pieces[j]) {
-          // Set the entry for atoms "i" and "j" in the
-          //    nonbond matrix to 0 ;
-          //
-          // Later on, we will not calculate the interaction energy
-          //    between atoms "i" and "j"
-          nbmatrix.get(j, i) = 0;
-          nbmatrix.get(i, j) = 0;
-        }
-      } // i
-    } // j
-    /* 
-    \   Weed out bonds across torsions,
-    \______________________________________________________________
-    */
-    // Loop over all "ntor" torsions, "i"
+        if (ligand_rigid_pieces[i] == ligand_rigid_pieces[j]) nbmatrix.get(j, i) = nbmatrix.get(i, j) = 0;
+      }
+    }
+
     for (int i = 0; i < ligand_fragments.get_num_rotatable_bonds(); ++i) {
       const auto [atom_id1, atom_id2] = ligand_fragments.get_rotatable_atoms(i);
-      // TODO check why not viceversa? weedbonds.cc:110
       nbmatrix.get(atom_id2, atom_id1) = 0;
-    } // i
+      nbmatrix.get(atom_id1, atom_id2) = 0;
+    }
 
-    /* 
-    \  Weed out bonds from atoms directly connected to rigid pieces,
-    \_ we think these are 1-3 interactions mp+rh, 10-2008______________________
-    */
     for (int i = 0; i < ligand_fragments.get_num_rotatable_bonds(); ++i) {
       const auto [atom_id1, atom_id2] = ligand_fragments.get_rotatable_atoms(i);
       for (int j = 0; j < ligand_fragments.get_num_rotatable_bonds(); ++j) {
@@ -155,11 +91,10 @@ namespace mudock {
           nbmatrix.get(k, atom_id1) = 0;
           nbmatrix.get(atom_id1, k) = 0;
         }
-      } // k
+      }
     }
 
-    // intramolecular non-bonds for ligand
-    // TODO check what true_ligand_atoms is
+    // Collect only symmetric non-bond entries; AD4 treats asymmetry as an error.
     for (int i = 0; i < num_atoms; ++i) {
       for (int j = i + 1; j < num_atoms; ++j) {
         if ((nbmatrix.get(i, j) == 1 && nbmatrix.get(j, i) == 1)) {
@@ -176,22 +111,19 @@ namespace mudock {
     } // i
   }
 
-  void autodock_ligand::non_bond_list() {
+  void autodock_ligand::build_non_bond_list() {
     const auto num_atoms = this->get_base_molecule().num_atoms();
 
-    auto graph = make_graph(this->get_base_molecule().get_bonds(), num_atoms);
-    const auto ligand_fragments =
-        std::make_unique<mudock::fragments<mudock::static_containers>>(graph,
-                                                                       this->get_base_molecule().get_bonds(),
-                                                                       num_atoms);
+    const auto bonds = this->get_base_molecule().get_bonds();
+    auto graph = make_graph(bonds, num_atoms);
+    const fragments<static_containers> ligand_fragments{graph, bonds, num_atoms};
 
     md_container<std::vector<uint_fast8_t>, 2> nbmatrix{num_atoms, num_atoms};
-    // grid<uint_fast8_t, index2D> nbmatrix{{num_atoms, num_atoms}};
-    nonbonds(nbmatrix, this->get_base_molecule().get_bonds(), num_atoms);
-    weed_bonds(nbmatrix, num_atoms, *ligand_fragments);
+    nonbonds(nbmatrix, bonds, num_atoms);
+    weed_bonds(nbmatrix, num_atoms, ligand_fragments);
   }
 
-  void autodock_ligand::precompute_lennard_jones() {
+  void autodock_ligand::precompute_vdw_hbond_parameters() {
     const auto non_bond_size = non_bond_list_a1.size();
     cA_v.resize(non_bond_size);
     cB_v.resize(non_bond_size);
@@ -212,8 +144,8 @@ namespace mudock {
       const auto& epsii_j    = epsii(a2);
 
       // we need to determine the correct xA and xB exponents
-      const int xA = xA_default; // for both LJ, 12-6 and HB, 12-10, xA is 12
-      int xB       = xB_default; // assume we have LJ, 12-6
+      const int xA = autodock_internal::xA_default; // for both LJ, 12-6 and HB, 12-10, xA is 12
+      int xB       = autodock_internal::xB_default; // assume we have LJ, 12-6
 
       fp_type Rij{(Rii_i + Rii_j) * fp_type{0.5}}, epsij{std::sqrt(epsii_i * epsii_j)};
       if ((hbond_i == 1 || hbond_i == 2) && hbond_j > 2) {

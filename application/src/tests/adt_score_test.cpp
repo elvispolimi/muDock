@@ -82,6 +82,8 @@ int main(int argc, char *argv[]) {
                                                          static_cast<int>(adt_grid.get_size_x()),
                                                          static_cast<int>(adt_grid.get_size_xy()),
                                                          static_cast<int>(adt_grid.get_size_xyz()),
+                                                         adt_grid.get_inv_resolution(),
+                                                         adt_grid.get_smoothing(),
                                                          scores_b.data(),
                                                          q};
 

@@ -1,6 +1,6 @@
 #include <cstdlib>
 #include <memory>
-#include <mudock/compute/devices_memory.hpp>
+#include <mudock/compute/ordered_submission.hpp>
 #include <mudock/compute/reorder_buffer.hpp>
 #include <mudock/cuda_implementation/cuda_utils.cuh>
 #include <mudock/cuda_implementation/queue_cuda.cuh>
@@ -8,41 +8,36 @@
 #include <mudock/molecule.hpp>
 #include <mudock/type_alias.hpp>
 #include <mudock/utils.hpp>
-#include <mutex>
 
 namespace mudock {
-#ifdef MUDOCK_KERNEL_LOCK
   namespace {
-    constexpr int k_max_devices = 16;
+    struct cuda_kernel_order_backend {
+      using event_type = cudaEvent_t;
+      [[maybe_unused]] static constexpr bool retain_lock_storage = false;
 
-    struct device_kernel_lock {
-      std::mutex mutex;
-      cudaEvent_t event{};
-      bool event_created{false};
-      bool has_previous_event{false};
+      [[maybe_unused]] static event_type create_event(const int device_id) {
+        MUDOCK_CHECK(cudaSetDevice(device_id));
+        event_type event{};
+        MUDOCK_CHECK(cudaEventCreateWithFlags(&event, cudaEventDisableTiming));
+        return event;
+      }
 
-      ~device_kernel_lock() noexcept(false) {
-        if (event_created) {
-          cudaEventDestroy(event);
-        }
+      [[maybe_unused]] static void destroy_event(const event_type event) {
+        if (event) (void) cudaEventDestroy(event);
+      }
+
+      template<class Launch>
+      static event_type submit(cudaStream_t stream,
+                               const event_type* previous,
+                               const event_type event,
+                               Launch&& launch) {
+        if (previous) MUDOCK_CHECK(cudaStreamWaitEvent(stream, *previous, 0));
+        std::forward<Launch>(launch)();
+        if (event) MUDOCK_CHECK(cudaEventRecord(event, stream));
+        return event;
       }
     };
-
-    device_memory_array<k_max_devices, device_kernel_lock> cuda_kernel_locks;
-
-    device_kernel_lock* get_kernel_lock(const int dev) {
-      cuda_kernel_locks.init(dev, std::function<std::unique_ptr<device_kernel_lock>()>([&]() {
-                               MUDOCK_CHECK(cudaSetDevice(dev));
-                               auto lock = std::make_unique<device_kernel_lock>();
-                               MUDOCK_CHECK(cudaEventCreateWithFlags(&lock->event, cudaEventDisableTiming));
-                               lock->event_created      = true;
-                               lock->has_previous_event = false;
-                               return lock;
-                             }));
-      return cuda_kernel_locks.v[dev].get_data();
-    }
   } // namespace
-#endif
 
   struct queue_cuda::impl {
     cudaStream_t stream;
@@ -79,22 +74,10 @@ namespace mudock {
 
     // const std::size_t shared_mem =
     //     std::max(configuration.population_number, static_cast<std::size_t>(BLOCK_SIZE)) * sizeof(fp_type);
-#ifdef MUDOCK_KERNEL_LOCK
-    auto* lock = get_kernel_lock(impl_->device_id);
-    std::unique_lock<std::mutex> guard(lock->mutex);
-    if (lock->has_previous_event) {
-      // Cross-stream dependency on the previous kernel recorded for this device.
-      MUDOCK_CHECK(cudaStreamWaitEvent(impl_->stream, lock->event, 0));
-    }
-#endif
-
-    MUDOCK_CHECK(cudaLaunchKernel(f, grid, block, args, 0, impl_->stream));
-    MUDOCK_CHECK_KERNELCALL();
-
-#ifdef MUDOCK_KERNEL_LOCK
-    MUDOCK_CHECK(cudaEventRecord(lock->event, impl_->stream));
-    lock->has_previous_event = true;
-#endif
+    launch_ordered_kernel<cuda_kernel_order_backend>(impl_->device_id, impl_->stream, [&] {
+      MUDOCK_CHECK(cudaLaunchKernel(f, grid, block, args, 0, impl_->stream));
+      MUDOCK_CHECK_KERNELCALL();
+    });
   };
   void queue_cuda::launch_kernel(void* f, void* args[], const int gridDim, const int blockDim) {
     assert(gridDim >= 0 && blockDim >= 0);
@@ -130,7 +113,7 @@ namespace mudock {
   };
   void queue_cuda::copy_device2device(const void* device_src, void* device_dest, const size_t num_bytes) {
     MUDOCK_CHECK(
-        cudaMemcpyAsync(device_dest, device_src, num_bytes, cudaMemcpyDeviceToDevice, impl_->stream));
+      cudaMemcpyAsync(device_dest, device_src, num_bytes, cudaMemcpyDeviceToDevice, impl_->stream));
   };
   void queue_cuda::operator()() {
     // Setup default stream/device

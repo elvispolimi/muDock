@@ -1,14 +1,29 @@
-#include <algorithm>
 #include <new>
 #include <mudock/compute/reorder_buffer.hpp>
 #include <mudock/log.hpp>
 #include <mudock/sycl_implementation/queue_sycl.hpp>
-#include <mudock/sycl_implementation/queue_sycl_impl.hpp>
+#include <mudock/sycl_implementation/sycl_utils.hpp>
 #include <mudock/type_alias.hpp>
 #include <mudock/utils.hpp>
 #include <sycl/sycl.hpp>
 
 namespace mudock {
+  struct queue_sycl::impl {
+    explicit impl(const int device_id, const device_type dev_type)
+        : queue(pick_device(device_id, dev_type), sycl::property::queue::in_order{}) {}
+
+    impl(const impl&)            = delete;
+    impl& operator=(const impl&) = delete;
+    impl(impl&&)                 = delete;
+    impl& operator=(impl&&)      = delete;
+
+    sycl::queue& get_queue() { return queue; }
+
+  private:
+    sycl::queue queue;
+  };
+
+  void* queue_sycl::native_queue_handle() { return &impl_->get_queue(); }
 
   queue_sycl::queue_sycl(const int _id,
                          const device_type dev_type)
@@ -24,15 +39,11 @@ namespace mudock {
     *ptr = sycl::malloc_device(bytes, impl_->get_queue());
     if (!*ptr)
       throw std::bad_alloc{};
-    impl_->allocated_bytes += bytes;
-    impl_->peak_allocated_bytes = std::max(impl_->peak_allocated_bytes, impl_->allocated_bytes);
   }
 
-  void queue_sycl::free(void** ptr, const size_t bytes) {
+  void queue_sycl::free(void** ptr, const size_t) {
     if (*ptr != nullptr) {
       sycl::free(*ptr, impl_->get_queue());
-      assert(impl_->allocated_bytes >= bytes);
-      impl_->allocated_bytes -= bytes;
       *ptr = nullptr;
     }
   }
@@ -67,10 +78,6 @@ namespace mudock {
   }
 
   void queue_sycl::synchronize() { impl_->get_queue().wait_and_throw(); }
-
-  std::size_t queue_sycl::allocated_bytes() const { return impl_->allocated_bytes; }
-
-  std::size_t queue_sycl::peak_allocated_bytes() const { return impl_->peak_allocated_bytes; }
 
   void queue_sycl::operator()() {
     // Setup default queue/device if you want a global singleton.

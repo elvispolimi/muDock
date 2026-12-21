@@ -16,7 +16,7 @@ namespace mudock {
     queue_sycl(queue_sycl&&) noexcept;
     queue_sycl& operator=(queue_sycl&&) noexcept;
 
-    // Implementation is missing, please inculde also invoke_kernel_header.hpp for TU which call this method
+    // Template definitions are provided by queue_sycl_kernels.hpp in calling TUs.
     template<class F, class... Args>
     inline void invoke_kernel(const index3D gridDim, const index3D blockDim, Args&&... args);
 
@@ -37,11 +37,10 @@ namespace mudock {
 
     void synchronize() override;
 
-    std::size_t allocated_bytes() const;
-    std::size_t peak_allocated_bytes() const;
-
   private:
     struct impl;
+    // Opaque accessor keeps SYCL runtime types out of this lightweight header.
+    void* native_queue_handle();
     std::unique_ptr<impl> impl_;
   };
 

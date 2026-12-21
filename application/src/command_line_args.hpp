@@ -3,6 +3,7 @@
 #include <filesystem>
 #include <mudock/compute/algorithm.hpp>
 #include <mudock/compute/ligand_placement.hpp>
+#include <mudock/format/format_id.hpp>
 #include <mudock/knobs.hpp>
 #include <optional>
 #include <string_view>
@@ -29,3 +30,4 @@ struct command_line_arguments {
   mudock::knobs knobs;
 };
 command_line_arguments parse_command_line_arguments(const int argc, char *argv[]);
+[[nodiscard]] mudock::supported_format validate_scoring_inputs(const command_line_arguments& args);

@@ -4,8 +4,7 @@
 #include <mudock/compute/reorder_buffer.hpp>
 #include <mudock/devices.hpp>
 #include <mudock/sycl_implementation/adt_score_sycl.hpp>
-#include <mudock/sycl_implementation/invoke_kernel_sycl.hpp>
-#include <mudock/sycl_implementation/queue_sycl.hpp>
+#include <mudock/sycl_implementation/queue_sycl_kernels.hpp>
 #include <mudock/sycl_implementation/sycl_utils.hpp>
 #include <mudock/utils.hpp>
 #include <stdexcept>
@@ -19,6 +18,31 @@
 #endif
 
 namespace mudock {
+  inline fp_type smoothed_vdw_hbond_sycl(const fp_type cA,
+                                         const fp_type cB,
+                                         const int xB,
+                                         const fp_type distance,
+                                         const fp_type smoothing) {
+    // AD4 samples the radial potential every 1/A_DIV Å across a window of
+    // width r_smooth centered on the pair distance and takes the minimum.
+    const fp_type half_smoothing = smoothing / fp_type{2};
+    const fp_type lower = sycl::max(fp_type{0}, distance - half_smoothing);
+    const fp_type upper = distance + half_smoothing;
+    const int first = static_cast<int>(lower * autodock_internal::A_DIV);
+    const int last = sycl::min(autodock_internal::NEINT - 1,
+                               static_cast<int>(upper * autodock_internal::A_DIV));
+
+    fp_type energy = autodock_internal::EINTCLAMP;
+    for (int i = first; i <= last; ++i) {
+      if (i == 0) continue;
+      const fp_type r = static_cast<fp_type>(i) / autodock_internal::A_DIV;
+      const fp_type rA = sycl::pow(r, static_cast<fp_type>(autodock_internal::xA_default));
+      const fp_type rB = sycl::pow(r, static_cast<fp_type>(xB));
+      energy = sycl::min(energy, cA / rA - cB / rB);
+    }
+    return energy;
+  }
+
   inline fp_type trilinear_interpolation_sycl(const fp_type* __restrict__ map,
                                               const fp_type* __restrict__ coeffs,
                                               const int& map_index_x,
@@ -62,6 +86,8 @@ namespace mudock {
                     const int map_index_x,
                     const int map_index_xy,
                     const int map_index_xyz,
+                    const fp_type inv_spacing,
+                    const fp_type smoothing,
                     const fp_type* __restrict__ grid_maps,
                     const int* __restrict__ map_tex_indexes,
                     fp_type* __restrict__ scores) const {
@@ -119,8 +145,8 @@ namespace mudock {
                                       sycl::isfinite(coord_tex[2]);
             if (!finite_coord) {
               // Do not let NaN reach the integer grid indices below.
-              elect_total_trilinear += EINTCLAMP;
-              emap_total_trilinear += EINTCLAMP;
+              elect_total_trilinear += autodock_internal::EINTCLAMP;
+              emap_total_trilinear += autodock_internal::EINTCLAMP;
             } else if (coord_tex[0] < minimum[0] || coord_tex[0] > maximum[0] || coord_tex[1] < minimum[1] ||
                 coord_tex[1] > maximum[1] || coord_tex[2] < minimum[2] || coord_tex[2] > maximum[2]) {
               // Is outside
@@ -129,7 +155,7 @@ namespace mudock {
               const auto diff_z          = coord_tex[2] - center[2];
               const fp_type distance_two = diff_x * diff_x + diff_y * diff_y + diff_z * diff_z;
 
-              const fp_type epenalty = distance_two * ENERGYPENALTY;
+              const fp_type epenalty = distance_two * autodock_score::ENERGYPENALTY;
               elect_total_trilinear += epenalty;
               emap_total_trilinear += epenalty;
             } else {
@@ -197,7 +223,7 @@ namespace mudock {
             const auto diff_y                = ligand_y[a1] - ligand_y[a2];
             const auto diff_z                = ligand_z[a1] - ligand_z[a2];
             const fp_type distance_two       = diff_x * diff_x + diff_y * diff_y + diff_z * diff_z;
-            const fp_type distance_two_clamp = sycl::max(distance_two, RMIN_ELEC_SQUARE);
+            const fp_type distance_two_clamp = sycl::max(distance_two, autodock_score::RMIN_ELEC_SQUARE);
             const fp_type distance           = sycl::sqrt(distance_two_clamp);
 
             //  Calculate  Electrostatic  Energy
@@ -207,35 +233,31 @@ namespace mudock {
                     (fp_type{1} + mehler_solmajer::rk * sycl::exp(mehler_solmajer::lambda_B * distance));
             const fp_type r_dielectric = fp_type{1} / (distance * epsilon);
             const fp_type e_elec =
-                l_charge[a1] * l_charge[a2] * ELECSCALE * autodock_parameters::coeff_estat * r_dielectric;
+                l_charge[a1] * l_charge[a2] * autodock_score::ELECSCALE * autodock_parameters::coeff_estat * r_dielectric;
             elect_total_eintcal += e_elec;
 
             // Calcuate desolv
-            const fp_type nb_desolv = (l_vol[a2] * (l_solpar[a1] + qsolpar * sycl::fabs(l_charge[a1])) +
-                                       l_vol[a1] * (l_solpar[a2] + qsolpar * sycl::fabs(l_charge[a2])));
+            const fp_type nb_desolv = (l_vol[a2] * (l_solpar[a1] + autodock_score::qsolpar * sycl::fabs(l_charge[a1])) +
+                                       l_vol[a1] * (l_solpar[a2] + autodock_score::qsolpar * sycl::fabs(l_charge[a2])));
 
             const fp_type e_desolv = autodock_parameters::coeff_desolv *
-                                     sycl::exp(fp_type{-0.5} / (sigma * sigma) * distance_two_clamp) *
+                                     sycl::exp(fp_type{-0.5} / (autodock_score::sigma * autodock_score::sigma) * distance_two_clamp) *
                                      nb_desolv;
             dmap_total_eintcal += e_desolv;
 
             fp_type e_vdW_Hb{0};
-            if (distance_two_clamp < nbc2) {
+            if (distance_two_clamp < autodock_internal::NBC2) {
               //  Find internal energy parameters, i.e.  epsilon and r-equilibrium values...
               //  Lennard-Jones and Hydrogen Bond Potentials
               // This can be precomputed as in intnbtable.cc
-              const int xA = xA_default;
+              const int xA = autodock_internal::xA_default;
               const int xB = l_nonbond_xB[nonbond_list];
 
               if (xA != xB) {
                 const fp_type cA = l_nonbond_cA[nonbond_list];
                 const fp_type cB = l_nonbond_cB[nonbond_list];
 
-                const auto log_distance = sycl::log(distance);
-                const fp_type rA        = sycl::exp(static_cast<fp_type>(xA) * log_distance);
-                const fp_type rB        = sycl::exp(static_cast<fp_type>(xB) * log_distance);
-
-                e_vdW_Hb = sycl::min(EINTCLAMP, (cA / rA - cB / rB));
+                e_vdW_Hb = smoothed_vdw_hbond_sycl(cA, cB, xB, distance, smoothing);
               }
             }
             emap_total_eintcal += e_vdW_Hb;
@@ -287,6 +309,8 @@ namespace mudock {
                                                    map_index_x,
                                                    map_index_xy,
                                                    map_index_xyz,
+                                                   inv_spacing,
+                                                   smoothing,
                                                    grid_maps,
                                                    map_offsets_b,
                                                    scores_b);

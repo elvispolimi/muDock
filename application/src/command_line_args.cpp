@@ -3,6 +3,7 @@
 #include <boost/program_options.hpp>
 #include <cstddef>
 #include <iostream>
+#include <mudock/compute/pipelines/pipeline_selector.hpp>
 #include <optional>
 #include <stdexcept>
 #include <string>
@@ -141,7 +142,7 @@ command_line_arguments parse_command_line_arguments(const int argc, char* argv[]
               << "It has the following grammar: " << std::endl
               << "  --use CONFIGURATION [CONFIGURATION ...]" << std::endl
               << "  CONFIGURATION  -> IMPLEMENTATION:DEVICE:IDS[:WORKERS][:MEMORY_BYTES]" << std::endl
-              << "  IMPLEMENTATION -> backend token such as CPP, CUDA, HIP, SYCL, GH, XSIMD" << std::endl
+              << "  IMPLEMENTATION -> backend token such as CPP, CUDA, HIP, SYCL, OMP, GH, XSIMD" << std::endl
               << "  DEVICE         -> CPU|GPU" << std::endl
               << "  IDS            -> GROUP[,GROUP]*" << std::endl
               << "  GROUP          -> <device_id>|<device_id>-<device_id>" << std::endl
@@ -200,4 +201,15 @@ command_line_arguments parse_command_line_arguments(const int argc, char* argv[]
   if (args.placement_mode != mudock::ligand_placement_mode::probe && !args.probe_path.empty())
     throw std::runtime_error("--probe is only valid with --placement probe");
   return args;
+}
+
+mudock::supported_format validate_scoring_inputs(const command_line_arguments& args) {
+  if (mudock::scoring_function_requires_dpf(args.scoring) && !args.dpf_path)
+    throw std::invalid_argument("Scoring function '" + std::string(mudock::to_string(args.scoring)) +
+                                "' requires --dpf with precomputed AutoGrid maps");
+
+  const auto format = mudock::parse_supported_format(args.ligand_path);
+  if (!mudock::scoring_function_supports_format(args.scoring, format))
+    throw std::invalid_argument("File format not supported by the selected scoring function");
+  return format;
 }

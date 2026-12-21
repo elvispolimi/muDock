@@ -24,24 +24,44 @@ namespace mudock {
       return read_from_stream(file);
     }
 
-    std::filesystem::path find_dpf_fld(const std::filesystem::path& dpf_path) {
+    struct dpf_grid_settings {
+      std::filesystem::path fld_path;
+      fp_type smoothing{autodock_internal::r_smooth};
+    };
+
+    dpf_grid_settings read_dpf_grid_settings(const std::filesystem::path& dpf_path) {
       const auto dpf = read_text(dpf_path);
       std::istringstream input(dpf);
       std::string line;
+      dpf_grid_settings settings;
       while (std::getline(input, line)) {
         std::istringstream fields(line);
-        std::string directive, path;
-        if (fields >> directive >> path; directive == "fld")
-          return resolve_reference(dpf_path, path);
+        std::string directive, value;
+        if (!(fields >> directive >> value)) continue;
+        if (directive == "fld") settings.fld_path = resolve_reference(dpf_path, value);
+        else if (directive == "smooth") {
+          std::size_t parsed = 0;
+          try {
+            settings.smoothing = static_cast<fp_type>(std::stod(value, &parsed));
+          } catch (const std::exception&) {
+            throw std::runtime_error("DPF has invalid smooth value: " + dpf_path.string());
+          }
+          if (parsed != value.size() || !std::isfinite(settings.smoothing) || settings.smoothing < 0)
+            throw std::runtime_error("DPF has invalid smooth value: " + dpf_path.string());
+        }
       }
-      throw std::runtime_error("DPF has no fld directive: " + dpf_path.string());
+      if (settings.fld_path.empty()) throw std::runtime_error("DPF has no fld directive: " + dpf_path.string());
+      return settings;
     }
 
-    autodock_grid load_fld(const std::filesystem::path& fld_path) {
+    autodock_grid load_fld(const std::filesystem::path& fld_path, const fp_type smoothing) {
       const auto fld = read_text(fld_path);
       std::istringstream input(fld);
       std::string line;
       int nx = 0, ny = 0, nz = 0;
+      fp_type spacing{};
+      fp_type inv_spacing{};
+      bool spacing_seen = false;
       point3D min, max;
       bool bounds_seen = false;
       std::array<autodock_grid_type, num_autodock_grids()> types{};
@@ -50,7 +70,19 @@ namespace mudock {
       std::size_t labels = 0;
 
       while (std::getline(input, line)) {
-        if (line.starts_with("dim1=")) nx = std::stoi(line.substr(5));
+        if (line.starts_with("#SPACING")) {
+          std::istringstream fields(line);
+          std::string directive;
+          fp_type field_spacing{};
+          if (!(fields >> directive >> field_spacing) || !std::isfinite(field_spacing) || field_spacing <= 0)
+            throw std::runtime_error("AutoGrid FLD has invalid SPACING metadata");
+          if (spacing_seen) throw std::runtime_error("AutoGrid FLD has duplicate SPACING metadata");
+          spacing = field_spacing;
+          // Keep the spacing written by AutoGrid: deriving it from rounded XYZ
+          // bounds can produce a slightly different grid-to-coordinate mapping.
+          inv_spacing = fp_type{1} / field_spacing;
+          spacing_seen = true;
+        } else if (line.starts_with("dim1=")) nx = std::stoi(line.substr(5));
         else if (line.starts_with("dim2=")) ny = std::stoi(line.substr(5));
         else if (line.starts_with("dim3=")) nz = std::stoi(line.substr(5));
         else if (line.starts_with("label=")) {
@@ -103,7 +135,8 @@ namespace mudock {
 
       if (nx < 2 || ny < 2 || nz < 2) throw std::runtime_error("AutoGrid FLD has invalid dimensions");
       if (!bounds_seen) throw std::runtime_error("AutoGrid FLD has no coord 1 bounds");
-      autodock_grid grid{md_index<3>{nx, ny, nz}, min, max};
+      if (!spacing_seen) throw std::runtime_error("AutoGrid FLD has no SPACING metadata");
+      autodock_grid grid{md_index<3>{nx, ny, nz}, min, max, spacing, inv_spacing, smoothing};
       if (!seen_types[static_cast<std::size_t>(autodock_grid_type::ELEC)] ||
           !seen_types[static_cast<std::size_t>(autodock_grid_type::DESOLV)])
         throw std::runtime_error("AutoGrid FLD must contain electrostatic and desolvation maps");
@@ -131,6 +164,7 @@ namespace mudock {
   } // namespace
 
   autodock_grid load_autogrid_maps(const std::filesystem::path& dpf_path) {
-    return load_fld(find_dpf_fld(dpf_path));
+    const auto settings = read_dpf_grid_settings(dpf_path);
+    return load_fld(settings.fld_path, settings.smoothing);
   }
 } // namespace mudock

@@ -3,6 +3,7 @@
 #include <mudock/chem/mehler_solmajer.hpp>
 #include <mudock/gh_implementation/adt_score_gh.hpp>
 #include <mudock/gh_implementation/queue_gh.hpp>
+#include <cmath>
 
 namespace mudock {
   namespace {
@@ -84,6 +85,8 @@ namespace mudock {
                      const int map_index_x,
                      const int map_index_xy,
                      const int map_index_xyz,
+                     const fp_type inv_spacing,
+                     const fp_type smoothing,
                      fp_type* __restrict__ scores_b) {
     for (int ligand_index{0}; ligand_index < batch_ligands; ++ligand_index) {
       const int atom_stride  = ligand_index * batch_atoms;
@@ -137,7 +140,7 @@ namespace mudock {
 
         const auto inv_spacing_vec             = Set(d, inv_spacing);
         const auto one                         = Set(d, fp_type{1.0});
-        const auto penalty_vec                 = Set(d, ENERGYPENALTY);
+        const auto penalty_vec                 = Set(d, autodock_score::ENERGYPENALTY);
         const auto default_offset              = Set(di, 0);
         const auto map_index_plus_one_vec      = Set(di, 1);
         const auto map_index_x_vec             = Set(di, map_index_x);
@@ -283,18 +286,18 @@ namespace mudock {
           const auto ms_lambda_B_vec = Set(d, mehler_solmajer::lambda_B);
           // const auto ms_min_epsilon_vec = Set(d, std::numeric_limits<fp_type>::epsilon());
           const auto one_vec         = Set(d, fp_type{1});
-          const auto elec_scale      = Set(d, ELECSCALE);
+          const auto elec_scale      = Set(d, autodock_score::ELECSCALE);
           const auto coeff_estat_vec = Set(d, autodock_parameters::coeff_estat);
-          const auto nbc2_vec        = Set(d, nbc2);
+          const auto nbc2_vec        = Set(d, autodock_internal::NBC2);
           // const auto one_fp_vec         = Set(d, 1);
           const auto half_fp_vec = Set(d, -0.5);
 
           const auto xA_vec                      = Set(di, 12);
-          const auto eintclamp_vec               = Set(d, EINTCLAMP);
-          const auto rmin_elec_square_vec        = Set(d, RMIN_ELEC_SQUARE);
-          const auto qsolpar_vec                 = Set(d, 0.01097);
+          const auto eintclamp_vec               = Set(d, autodock_internal::EINTCLAMP);
+          const auto rmin_elec_square_vec        = Set(d, autodock_score::RMIN_ELEC_SQUARE);
+          const auto qsolpar_vec                 = Set(d, fp_type{0.01097F});
           const auto coeff_desolv_vec            = Set(d, autodock_parameters::coeff_desolv);
-          const auto reciprocal_sigma_square_vec = ApproximateReciprocal(Set(d, sigma_square));
+          const auto reciprocal_sigma_square_vec = ApproximateReciprocal(Set(d, autodock_score::sigma_square));
 
           for (size_t i = 0; i < num_non_bond_loops * Lanes(d); i += Lanes(d)) {
             const auto remaining     = std::min<size_t>(Lanes(d), static_cast<size_t>(num_nonbonds) - i);
@@ -313,7 +316,7 @@ namespace mudock {
 
             // Calculate squared distances
             const auto distance_two = Add(Mul(diff_x, diff_x), Add(Mul(diff_y, diff_y), Mul(diff_z, diff_z)));
-            // Clamp `distance_two` between `RMIN_ELEC_SQUARE` and `distance_two` itself
+            // Clamp `distance_two` between `autodock_score::RMIN_ELEC_SQUARE` and `distance_two` itself
             const auto clamped_distance_two = Max(rmin_elec_square_vec, distance_two);
             // Compute the square root of the clamped distance
             const auto distance = Mul(clamped_distance_two, ApproximateReciprocalSqrt(clamped_distance_two));
@@ -366,23 +369,43 @@ namespace mudock {
               if (FindFirstTrue(di, xab_cond) != -1) {
                 const auto cA = LoadN(d, nonbond_cA_l + i, remaining);
                 const auto cB = LoadN(d, nonbond_cB_l + i, remaining);
-
-                const auto log_distance = Log(d, distance);
-
-                const auto rA = Exp(d, Mul(ConvertTo(d, xA_vec), log_distance));
-                const auto rB = Exp(d, Mul(ConvertTo(d, xB_vec), log_distance));
-
-                // TODO IfThenElse to enable final reduction
-                e_vdW_Hb = IfThenElseZero(
-                    RebindMask(d, xab_cond),
-                    Min(eintclamp_vec,
-                        MulSub(cA, ApproximateReciprocal(rA), Mul(cB, ApproximateReciprocal(rB)))));
+                // AutoDock4 takes the minimum potential in this sampled
+                // distance window, which smooths abrupt changes from tiny
+                // coordinate shifts. Keep the 1/A_DIV sampling used by AD4.
+                const auto half_smoothing = Set(d, smoothing / fp_type{2});
+                const auto first = ConvertTo(di,
+                                             Mul(Max(Zero(d), Sub(distance, half_smoothing)),
+                                                 Set(d, static_cast<fp_type>(autodock_internal::A_DIV))));
+                const auto last = Min(Set(di, autodock_internal::NEINT - 1),
+                                      ConvertTo(di,
+                                                Mul(Add(distance, half_smoothing),
+                                                    Set(d, static_cast<fp_type>(autodock_internal::A_DIV)))));
+                auto sampled_energy = eintclamp_vec;
+                for (int sample_offset = 0;
+                     sample_offset <= static_cast<int>(std::ceil(smoothing * autodock_internal::A_DIV));
+                     ++sample_offset) {
+                  const auto sample_index = Add(first, Set(di, sample_offset));
+                  const auto valid_sample = And(Gt(sample_index, Set(di, 0)), Le(sample_index, last));
+                  const auto sample_mask = And(low_distance, RebindMask(d, valid_sample));
+                  const auto sample_distance = Mul(ConvertTo(d, sample_index),
+                                                   Set(d, fp_type{1} / autodock_internal::A_DIV));
+                  const auto log_sample_distance = Log(d, sample_distance);
+                  const auto rA = Exp(d, Mul(ConvertTo(d, xA_vec), log_sample_distance));
+                  const auto rB = Exp(d, Mul(ConvertTo(d, xB_vec), log_sample_distance));
+                  const auto candidate = Min(eintclamp_vec,
+                                             MulSub(cA,
+                                                    ApproximateReciprocal(rA),
+                                                    Mul(cB, ApproximateReciprocal(rB))));
+                  sampled_energy = IfThenElse(sample_mask, Min(sampled_energy, candidate), sampled_energy);
+                }
+                e_vdW_Hb = IfThenElseZero(RebindMask(d, xab_cond), sampled_energy);
               }
             }
             emap_total_eintcal += ReduceSum(d, IfThenElseZero(low_distance, e_vdW_Hb));
           }
         }
-        const fp_type tors_free_energy = num_rotamers * autodock_parameters::coeff_tors;
+        const fp_type tors_free_energy =
+            static_cast<fp_type>(num_rotamers) * autodock_parameters::coeff_tors;
 
         const fp_type total_trilinear = emap_total_trilinear + elect_total_trilinear + dmap_total_trilinear;
         const fp_type total_eintcal   = emap_total_eintcal + elect_total_eintcal + dmap_total_eintcal;
@@ -420,6 +443,8 @@ namespace mudock {
                                       map_index_x,
                                       map_index_xy,
                                       map_index_xyz,
+                                      inv_spacing,
+                                      smoothing,
                                       scores_b);
   }
 } // namespace mudock

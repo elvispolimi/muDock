@@ -6,8 +6,10 @@
 #include <fstream>
 #include <iomanip>
 #include <memory>
+#include <sstream>
+#include <string>
 #include <unordered_map>
-#include <mudock/format/mol2.hpp>
+#include <vector>
 #include <mudock/format/reader.hpp>
 #include <GraphMol/FileParsers/FileParsers.h>
 #include <GraphMol/GraphMol.h>
@@ -17,6 +19,13 @@
 
 namespace mudock {
   namespace {
+    std::string trim_copy(std::string value) {
+      const auto begin = value.find_first_not_of(" \t\r\n");
+      if (begin == std::string::npos) return {};
+      const auto end = value.find_last_not_of(" \t\r\n");
+      return value.substr(begin, end - begin + 1);
+    }
+
     struct pdbqt_atom_record {
       int serial{};
       std::string atom_name;
@@ -24,6 +33,7 @@ namespace mudock {
       int residue_id{1};
       fp_type x{}, y{}, z{}, charge{};
       autodock_ff type{};
+      int rigid_piece{};
     };
 
     std::string pdbqt_element(const autodock_ff type) {
@@ -49,6 +59,14 @@ namespace mudock {
         molecule.autodock_type(index) = autodock_ff::C;
         molecule.num_hbond(index) = 0;
         molecule.charge(index) = static_cast<fp_type>(atom->getFormalCharge());
+        // RDKit keeps MOL2's Tripos partial charge and atom name as atom
+        // properties; formal charge/name metadata are not equivalent.
+        double partial_charge{};
+        if (atom->getPropIfPresent("_TriposPartialCharge", partial_charge))
+          molecule.charge(index) = static_cast<fp_type>(partial_charge);
+        std::string tripos_atom_name;
+        if (atom->getPropIfPresent("_TriposAtomName", tripos_atom_name))
+          molecule.atom_name(index) = std::move(tripos_atom_name);
         const auto& position = source.getConformer().getAtomPos(i);
         molecule.x(index) = static_cast<fp_type>(position.x);
         molecule.y(index) = static_cast<fp_type>(position.y);
@@ -88,6 +106,9 @@ namespace mudock {
       std::string line;
       std::string molecule_name;
       int torsdof = -1;
+      int current_rigid_piece = 0;
+      int next_rigid_piece = 1;
+      std::vector<int> rigid_piece_stack;
       auto field = [](const std::string& text, const std::size_t offset, const std::size_t count) {
         if (offset >= text.size()) return std::string{};
         return text.substr(offset, std::min(count, text.size() - offset));
@@ -96,17 +117,18 @@ namespace mudock {
         if (line.rfind("ATOM  ", 0) == 0 || line.rfind("HETATM", 0) == 0) {
           try {
             if (line.size() < 70) throw std::runtime_error("short PDBQT atom record");
-            const auto type_token = detail::trim_copy(field(line, 77, 2));
+            const auto type_token = trim_copy(field(line, 77, 2));
             pdbqt_atom_record atom;
             atom.serial = std::stoi(field(line, 6, 5));
-            atom.atom_name = detail::trim_copy(field(line, 12, 4));
-            atom.residue_name = detail::trim_copy(field(line, 17, 3));
+            atom.atom_name = trim_copy(field(line, 12, 4));
+            atom.residue_name = trim_copy(field(line, 17, 3));
             atom.residue_id = std::stoi(field(line, 22, 4));
             atom.x = static_cast<fp_type>(std::stod(field(line, 30, 8)));
             atom.y = static_cast<fp_type>(std::stod(field(line, 38, 8)));
             atom.z = static_cast<fp_type>(std::stod(field(line, 46, 8)));
             atom.charge = static_cast<fp_type>(std::stod(field(line, 70, 6)));
             atom.type = parse_autodock_type(type_token);
+            atom.rigid_piece = current_rigid_piece;
             atoms.push_back(std::move(atom));
           } catch (const std::exception& e) {
             throw std::runtime_error("Invalid PDBQT atom record: " + std::string(e.what()));
@@ -116,14 +138,21 @@ namespace mudock {
           int first{}, second{};
           if (!(record >> first >> second)) throw std::runtime_error("Invalid PDBQT BRANCH record");
           branches.emplace_back(first, second);
+          rigid_piece_stack.push_back(current_rigid_piece);
+          current_rigid_piece = next_rigid_piece++;
+        } else if (line.rfind("ENDBRANCH", 0) == 0) {
+          if (rigid_piece_stack.empty()) throw std::runtime_error("Unbalanced PDBQT ENDBRANCH record");
+          current_rigid_piece = rigid_piece_stack.back();
+          rigid_piece_stack.pop_back();
         } else if (line.rfind("TORSDOF", 0) == 0) {
           std::istringstream record(line.substr(7));
           if (!(record >> torsdof) || torsdof < 0) throw std::runtime_error("Invalid PDBQT TORSDOF record");
         } else if (line.rfind(pdbqt::molecule_name_token, 0) == 0 && molecule_name.empty()) {
-          molecule_name = detail::trim_copy(line.substr(pdbqt::molecule_name_token.size()));
+          molecule_name = trim_copy(line.substr(pdbqt::molecule_name_token.size()));
         }
       }
       if (atoms.empty()) throw std::runtime_error("PDBQT contains no atom records");
+      if (!rigid_piece_stack.empty()) throw std::runtime_error("Unbalanced PDBQT BRANCH record");
 
       // RDKit is used only to infer connectivity from the coordinates. All
       // PDBQT fields and atom ordering below come from the source records.
@@ -158,23 +187,36 @@ namespace mudock {
         if (!serial_to_index.emplace(atoms[i].serial, static_cast<int>(i)).second)
           throw std::runtime_error("PDBQT contains duplicate atom serial numbers");
       }
+      std::vector<std::pair<int, int>> branch_indices;
+      branch_indices.reserve(branches.size());
+      for (const auto& [first, second] : branches) {
+        const auto a = serial_to_index.find(first), b = serial_to_index.find(second);
+        if (a == serial_to_index.end() || b == serial_to_index.end())
+          throw std::runtime_error("PDBQT BRANCH references an unknown atom serial");
+        branch_indices.emplace_back(a->second, b->second);
+      }
       std::vector<bond> bonds;
       bonds.reserve(rdkit_mol->getNumBonds());
       for (const auto* rd_bond : rdkit_mol->bonds()) {
         const auto a = static_cast<int>(rd_bond->getBeginAtomIdx());
         const auto b = static_cast<int>(rd_bond->getEndAtomIdx());
+        // AutoDock4 infers rigid bonds only within a torsion-tree rigid piece.
+        // A coordinate-close pair across two pieces is not a bond unless it is
+        // an explicit BRANCH edge; retaining it would collapse the pieces and
+        // incorrectly remove that pair from internal scoring.
+        const auto is_branch = std::any_of(branch_indices.begin(), branch_indices.end(), [&](const auto& branch) {
+          return (a == branch.first && b == branch.second) || (a == branch.second && b == branch.first);
+        });
+        if (atoms[a].rigid_piece != atoms[b].rigid_piece && !is_branch) continue;
         bonds.push_back({a, b, bond_type::SINGLE, false});
       }
-      for (const auto& [first, second] : branches) {
-        const auto a = serial_to_index.find(first), b = serial_to_index.find(second);
-        if (a == serial_to_index.end() || b == serial_to_index.end())
-          throw std::runtime_error("PDBQT BRANCH references an unknown atom serial");
+      for (const auto& [branch_a, branch_b] : branch_indices) {
         const auto it = std::find_if(bonds.begin(), bonds.end(), [&](const bond& edge) {
-          return (edge.source == a->second && edge.dest == b->second) ||
-                 (edge.source == b->second && edge.dest == a->second);
+          return (edge.source == branch_a && edge.dest == branch_b) ||
+                 (edge.source == branch_b && edge.dest == branch_a);
         });
         if (it == bonds.end())
-          bonds.push_back({a->second, b->second, bond_type::SINGLE, true});
+          bonds.push_back({branch_a, branch_b, bond_type::SINGLE, true});
         else
           it->can_rotate = true;
       }
@@ -211,15 +253,15 @@ namespace mudock {
   }
   template<>
   static_molecule parser<supported_format::MOL2, static_molecule>(const std::string_view description) {
-    static_molecule mol;
-    mol2::parse(mol, description);
-    return mol;
+    std::unique_ptr<RDKit::RWMol> parsed(RDKit::Mol2BlockToMol(std::string(description), false, false));
+    if (!parsed) throw std::runtime_error("RDKit failed to parse MOL2 block");
+    return convert_rdkit_molecule<static_molecule>(*parsed);
   }
   template<>
   dynamic_molecule parser<supported_format::MOL2, dynamic_molecule>(const std::string_view description) {
-    dynamic_molecule mol;
-    mol2::parse(mol, description);
-    return mol;
+    std::unique_ptr<RDKit::RWMol> parsed(RDKit::Mol2BlockToMol(std::string(description), false, false));
+    if (!parsed) throw std::runtime_error("RDKit failed to parse MOL2 block");
+    return convert_rdkit_molecule<dynamic_molecule>(*parsed);
   }
   template<>
   static_molecule parser<supported_format::PDB, static_molecule>(const std::string_view description) {

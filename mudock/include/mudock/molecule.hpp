@@ -78,24 +78,6 @@ namespace mudock {
     [[nodiscard]] constexpr bool has_prepared_types() const { return has_prepared_autodock_types; }
     constexpr void set_prepared_types(const bool value) { has_prepared_autodock_types = value; }
 
-    point<fp_type, 3> get_center() const {
-      // FIX ME I don't like it here, I do not undestand why it is needed by ADT
-      // find the protein boundaries and its center
-      auto min = point3D{std::ranges::min(x_coordinates),
-                         std::ranges::min(y_coordinates),
-                         std::ranges::min(z_coordinates)};
-      std::transform(min.begin(), min.end(), min.begin(), [](const auto p) {
-        return std::floor((p - (grid_spacing + cutoff_distance)) * inv_spacing) / inv_spacing;
-      });
-      auto max = point3D{std::ranges::max(x_coordinates),
-                         std::ranges::max(y_coordinates),
-                         std::ranges::max(z_coordinates)};
-      std::transform(max.begin(), max.end(), max.begin(), [](const auto p) {
-        return std::ceil((p + (grid_spacing + cutoff_distance)) * inv_spacing) / inv_spacing;
-      });
-      return {max.difference(min).divide({fp_type{2}}).add(min)};
-    }
-
     // void prepare() {};
 
     // a container that we can use to store key-value properties, e.g. its name

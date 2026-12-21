@@ -27,20 +27,19 @@ namespace mudock {
 
   public:
     // information about the 3D space that we are representing
-    fp_type _resolution     = fp_type{0.5};
-    fp_type _inv_resolution = fp_type{2};
+    fp_type _resolution;
+    fp_type _inv_resolution;
     point<fp_type, n> _min, _max, _center;
 
-    inline space_grid_t(): md_data() {}
     space_grid_t(const point<fp_type, n> min,
                  const point<fp_type, n> max,
                  const point<fp_type, n> center,
                  const fp_type resolution,
+                 const fp_type inv_resolution,
                  const C data)
-        // requires(std::is_same<C, md_span<T, n>>::value)
         : md_data(data),
           _resolution(resolution),
-          _inv_resolution(fp_type{1} / resolution),
+          _inv_resolution(inv_resolution),
           _min(min),
           _max(max),
           _center(center) {}
@@ -49,11 +48,12 @@ namespace mudock {
                  const point<fp_type, n> max,
                  const point<fp_type, n> center,
                  const fp_type resolution,
+                 const fp_type inv_resolution,
                  Y&&... sizes)
         // requires(std::is_same<C, md_container<T, n>>::value && sizeof...(sizes) == n)
         : md_data(sizes...),
           _resolution(resolution),
-          _inv_resolution(fp_type{1} / resolution),
+          _inv_resolution(inv_resolution),
           _min(min),
           _max(max),
           _center(center) {}

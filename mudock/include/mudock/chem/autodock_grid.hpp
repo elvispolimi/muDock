@@ -1,6 +1,7 @@
 #pragma once
 
 #include <mudock/chem/autodock_grid_types.hpp>
+#include <mudock/chem/grid_const.hpp>
 #include <mudock/grid/mdindex.hpp>
 #include <mudock/grid/point3D.hpp>
 #include <mudock/grid/space_grid.hpp>
@@ -13,33 +14,43 @@
 
 namespace mudock {
   struct autodock_grid {
-    autodock_grid(const md_index<3> dimensions, const point3D min, const point3D max)
+    autodock_grid(const md_index<3> dimensions,
+                  const point3D min,
+                  const point3D max,
+                  const fp_type resolution,
+                  const fp_type inv_resolution,
+                  const fp_type smoothing = autodock_internal::r_smooth)
         : index(dimensions),
           data(index.size_x(), index.size_y(), index.size_z(), num_autodock_grids()),
-          _resolution{(max.x() - min.x()) /
-                      static_cast<fp_type>(index.size_x() > 1 ? index.size_x() - 1 : 1)},
+          _resolution{resolution},
+          _inv_resolution{inv_resolution},
+          _smoothing{smoothing},
           _min(min),
           _max(max),
           _center{max.difference(min).divide({fp_type{2}}).add(min)},
           present{} {
       if (index.size_x() < 2 || index.size_y() < 2 || index.size_z() < 2)
         throw std::invalid_argument("AutoGrid dimensions must be at least 2 in every axis");
-      const auto sy = (max.y() - min.y()) / static_cast<fp_type>(index.size_y() - 1);
-      const auto sz = (max.z() - min.z()) / static_cast<fp_type>(index.size_z() - 1);
-      const auto relative_tolerance = static_cast<fp_type>(0.00001);
-      const auto tolerance = std::max(relative_tolerance, std::abs(_resolution) * relative_tolerance);
-      if (!std::isfinite(_resolution) || !std::isfinite(sy) || !std::isfinite(sz) || _resolution <= 0 || sy <= 0 ||
-          sz <= 0 || std::abs(sy - _resolution) > tolerance || std::abs(sz - _resolution) > tolerance)
+      constexpr fp_type xyz_rounding_tolerance =
+          static_cast<fp_type>(0.0011); // AutoGrid XYZ bounds are written to 3 decimal places.
+      const auto expected_x_extent = _resolution * static_cast<fp_type>(index.size_x() - 1);
+      const auto expected_y_extent = _resolution * static_cast<fp_type>(index.size_y() - 1);
+      const auto expected_z_extent = _resolution * static_cast<fp_type>(index.size_z() - 1);
+      if (!std::isfinite(_resolution) || !std::isfinite(_inv_resolution) || !std::isfinite(_smoothing) ||
+          _resolution <= 0 || _inv_resolution <= 0 || _smoothing < 0 ||
+          std::abs(_resolution * _inv_resolution - fp_type{1}) > static_cast<fp_type>(0.00001) ||
+          std::abs((max.x() - min.x()) - expected_x_extent) > xyz_rounding_tolerance ||
+          std::abs((max.y() - min.y()) - expected_y_extent) > xyz_rounding_tolerance ||
+          std::abs((max.z() - min.z()) - expected_z_extent) > xyz_rounding_tolerance)
         throw std::invalid_argument("AutoGrid spacing must be equal on all axes");
     }
-
-    autodock_grid() = default;
 
     inline auto get_atom_map(const autodock_grid_type type) {
       return space_grid_view<fp_type>{_min,
                                       _max,
                                       _center,
                                       _resolution,
+                                      _inv_resolution,
                                       data.get_slice(md_index<4>{index.size_x(),
                                                                  index.size_y(),
                                                                  index.size_z(),
@@ -51,6 +62,7 @@ namespace mudock {
                                             _max,
                                             _center,
                                             _resolution,
+                                            _inv_resolution,
                                             data.get_slice(md_index<4>{index.size_x(),
                                                                        index.size_y(),
                                                                        index.size_z(),
@@ -67,6 +79,8 @@ namespace mudock {
     [[nodiscard]] inline auto get_min() const { return _min; }
     [[nodiscard]] inline auto get_max() const { return _max; }
     [[nodiscard]] inline auto get_resolution() const { return _resolution; }
+    [[nodiscard]] inline auto get_inv_resolution() const { return _inv_resolution; }
+    [[nodiscard]] inline auto get_smoothing() const { return _smoothing; }
     [[nodiscard]] inline auto get_size_x() const { return index.size_x(); }
     [[nodiscard]] inline auto get_size_xy() const { return index.size_xy(); }
     [[nodiscard]] inline auto get_size_xyz() const { return index.flat_size(); }
@@ -81,7 +95,9 @@ namespace mudock {
     md_container<std::vector<fp_type>, 4> data;
 
   private:
-    fp_type _resolution = fp_type{0.5};
+    fp_type _resolution;
+    fp_type _inv_resolution;
+    fp_type _smoothing;
     point3D _min, _max, _center;
     std::array<bool, num_autodock_grids()> present{};
   };
