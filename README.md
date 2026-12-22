@@ -112,6 +112,11 @@ Main application:
 ./build/application/muDock --dpf /path/to/receptor.dpf --ligand /path/to/ligands.pdbqt --use CPP:CPU:0
 ```
 
+By default, muDock prints each ligand name and score to standard output. Use `--output results.mol2` or
+`--output results.sdf` to write scored molecule records instead. Both formats include the score and scoring
+function in their comments/properties. MOL2 output uses muDock's writer; SDF output uses RDKit. File output
+currently requires a single MPI process.
+
 The `--use` flag maps implementations to devices using:
 
 `IMPLEMENTATION:DEVICE:IDS[:WORKERS][:MEMORY_BYTES]`

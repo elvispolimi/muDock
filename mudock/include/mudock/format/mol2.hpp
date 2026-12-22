@@ -35,7 +35,9 @@ namespace mudock {
 
     template<class molecule_type>
       requires is_molecule<molecule_type>
-    static void print(const molecule_type& molecule, std::ostream& out_s) {
+    static void print(const molecule_type& molecule,
+                      std::ostream& out_s,
+                      const std::string_view scoring_function = {}) {
       // Header
       out_s << "@<TRIPOS>MOLECULE" << std::endl;
       out_s << molecule.properties.get(property_type::NAME) << std::endl;
@@ -82,8 +84,21 @@ namespace mudock {
               << detail::print_mol2_bond_type(bond.type) << std::endl;
       }
       out_s << std::endl;
-    }
 
+      out_s << "@<TRIPOS>COMMENT" << std::endl;
+      const auto& name = molecule.properties.get(property_type::NAME);
+      if (name != "N/A")
+        out_s << "NAME " << name << std::endl;
+      if (!scoring_function.empty())
+        out_s << "SCORING_FUNCTION " << scoring_function << std::endl;
+      const auto& score = molecule.properties.get(property_type::SCORE);
+      if (score != "N/A")
+        out_s << "SCORE " << score << std::endl;
+      const auto& source = molecule.properties.get(property_type::SOURCE_PATH);
+      if (source != "N/A")
+        out_s << "SOURCE_PATH " << source << std::endl;
+      out_s << std::endl;
+    }
   };
 
 } // namespace mudock
