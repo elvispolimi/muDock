@@ -14,6 +14,7 @@ static constexpr auto use_cpu_conf = std::string_view{"CPP:CPU:0"};
 struct command_line_arguments {
   std::filesystem::path protein_path    = std::filesystem::path{"protein.pdb"};
   std::optional<std::filesystem::path> dpf_path;
+  std::optional<std::filesystem::path> output_path;
   std::filesystem::path ligand_path     = std::filesystem::path{"ligand.mol2"};
   std::filesystem::path probe_path;
   std::vector<std::string> device_confs = {std::string{use_cpu_conf}};
@@ -31,3 +32,4 @@ struct command_line_arguments {
 };
 command_line_arguments parse_command_line_arguments(const int argc, char *argv[]);
 [[nodiscard]] mudock::supported_format validate_scoring_inputs(const command_line_arguments& args);
+[[nodiscard]] std::optional<mudock::supported_format> validate_output_format(const command_line_arguments& args);

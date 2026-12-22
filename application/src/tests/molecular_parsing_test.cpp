@@ -3,6 +3,7 @@
 #include <iomanip>
 #include <mudock/format/pdbqt.hpp>
 #include <mudock/format/reader.hpp>
+#include <mudock/format/writer.hpp>
 #include <mudock/splitter.hpp>
 #include <future>
 #include <sstream>
@@ -78,6 +79,41 @@ int main() {
   assert(std::abs(mol2_molecule.charge(0) + 0.25F) < 1e-6F);
   assert(std::abs(mol2_molecule.charge(1) - 0.25F) < 1e-6F);
   assert(std::abs(mol2_molecule.x(1) - 1.5F) < 1e-6F);
+
+  auto scored_molecule = mol2_molecule;
+  scored_molecule.properties.assign(mudock::property_type::SCORE, "-4.25");
+  scored_molecule.properties.assign(mudock::property_type::SOURCE_PATH, "ligands.mol2");
+  std::stringstream mol2_output;
+  mudock::writer<mudock::supported_format::MOL2, mudock::static_molecule>(
+      scored_molecule, mol2_output, "adt");
+  assert(mol2_output.str().find("@<TRIPOS>COMMENT") != std::string::npos);
+  assert(mol2_output.str().find("SCORING_FUNCTION adt") != std::string::npos);
+  assert(mol2_output.str().find("SCORE -4.25") != std::string::npos);
+  assert(mol2_output.str().find("SOURCE_PATH ligands.mol2") != std::string::npos);
+  const auto mol2_round_trip =
+      mudock::parser<mudock::supported_format::MOL2, mudock::static_molecule>(mol2_output.str());
+  assert(mol2_round_trip.num_atoms() == scored_molecule.num_atoms());
+  assert(mol2_round_trip.num_bonds() == scored_molecule.num_bonds());
+
+  std::stringstream sdf_output;
+  mudock::writer<mudock::supported_format::SDF, mudock::static_molecule>(
+      scored_molecule, sdf_output, "adt");
+  assert(sdf_output.str().find("<SCORE>") != std::string::npos);
+  assert(sdf_output.str().find("-4.25") != std::string::npos);
+  assert(sdf_output.str().find("<SCORING_FUNCTION>") != std::string::npos);
+  assert(sdf_output.str().find("adt") != std::string::npos);
+  assert(sdf_output.str().find("<SOURCE_PATH>") != std::string::npos);
+  assert(sdf_output.str().find("ligands.mol2") != std::string::npos);
+  mudock::splitter<mudock::sdf> output_sdf_splitter;
+  auto output_sdf_records = output_sdf_splitter(sdf_output.str());
+  auto output_sdf_tail = output_sdf_splitter.flush();
+  if (!output_sdf_tail.empty()) output_sdf_records.emplace_back(std::move(output_sdf_tail));
+  assert(output_sdf_records.size() == 1);
+  const auto sdf_round_trip =
+      mudock::parser<mudock::supported_format::SDF, mudock::static_molecule>(output_sdf_records.front());
+  assert(sdf_round_trip.num_atoms() == scored_molecule.num_atoms());
+  assert(sdf_round_trip.num_bonds() == scored_molecule.num_bonds());
+  assert(std::abs(sdf_round_trip.x(1) - scored_molecule.x(1)) < 1e-6F);
 
   auto pdb_line = atom_record(1, "C1", 2.0, 3.0, 4.0, 0.0, "C");
   pdb_line.replace(76, 2, " C");

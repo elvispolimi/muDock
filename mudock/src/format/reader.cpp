@@ -11,6 +11,7 @@
 #include <unordered_map>
 #include <vector>
 #include <mudock/format/reader.hpp>
+#include <mudock/format/rdkit_conversion.hpp>
 #include <GraphMol/FileParsers/FileParsers.h>
 #include <GraphMol/GraphMol.h>
 #include <GraphMol/MonomerInfo.h>
@@ -44,56 +45,6 @@ namespace mudock {
       if (token == "SA" || token == "S") return "S";
       if (token == "HD" || token == "HS" || token == "H") return "H";
       return std::string(token);
-    }
-
-    template<class molecule_type>
-      requires is_molecule<molecule_type>
-    molecule_type convert_rdkit_molecule(const RDKit::ROMol& source) {
-      if (source.getNumAtoms() == 0) throw std::runtime_error("Molecular record contains no atoms");
-      molecule_type molecule;
-      molecule.resize(static_cast<int>(source.getNumAtoms()), static_cast<int>(source.getNumBonds()));
-      for (unsigned int i = 0; i < source.getNumAtoms(); ++i) {
-        const auto* atom = source.getAtomWithIdx(i);
-        const auto index = static_cast<int>(i);
-        molecule.elements(index) = parse_element_symbol(atom->getSymbol());
-        molecule.autodock_type(index) = autodock_ff::C;
-        molecule.num_hbond(index) = 0;
-        molecule.charge(index) = static_cast<fp_type>(atom->getFormalCharge());
-        // RDKit keeps MOL2's Tripos partial charge and atom name as atom
-        // properties; formal charge/name metadata are not equivalent.
-        double partial_charge{};
-        if (atom->getPropIfPresent("_TriposPartialCharge", partial_charge))
-          molecule.charge(index) = static_cast<fp_type>(partial_charge);
-        std::string tripos_atom_name;
-        if (atom->getPropIfPresent("_TriposAtomName", tripos_atom_name))
-          molecule.atom_name(index) = std::move(tripos_atom_name);
-        const auto& position = source.getConformer().getAtomPos(i);
-        molecule.x(index) = static_cast<fp_type>(position.x);
-        molecule.y(index) = static_cast<fp_type>(position.y);
-        molecule.z(index) = static_cast<fp_type>(position.z);
-        molecule.is_aromatic(index) = atom->getIsAromatic();
-        if (const auto* residue = dynamic_cast<const RDKit::AtomPDBResidueInfo*>(atom->getMonomerInfo())) {
-          molecule.atom_name(index) = residue->getName();
-          molecule.residue_name(index) = residue->getResidueName();
-          molecule.residue_id(index) = residue->getResidueNumber();
-        }
-      }
-      int index = 0;
-      for (const auto* edge : source.bonds()) {
-        auto type = bond_type::SINGLE;
-        switch (edge->getBondType()) {
-          case RDKit::Bond::DOUBLE: type = bond_type::DOUBLE; break;
-          case RDKit::Bond::TRIPLE: type = bond_type::TRIPLE; break;
-          case RDKit::Bond::AROMATIC: type = bond_type::AROMATIC; break;
-          default: break;
-        }
-        molecule.bonds(index++) = {static_cast<int>(edge->getBeginAtomIdx()),
-                                   static_cast<int>(edge->getEndAtomIdx()),
-                                   type,
-                                   false};
-      }
-      molecule.set_prepared_types(false);
-      return molecule;
     }
 
     template<class molecule_type>
@@ -255,48 +206,48 @@ namespace mudock {
   static_molecule parser<supported_format::MOL2, static_molecule>(const std::string_view description) {
     std::unique_ptr<RDKit::RWMol> parsed(RDKit::Mol2BlockToMol(std::string(description), false, false));
     if (!parsed) throw std::runtime_error("RDKit failed to parse MOL2 block");
-    return convert_rdkit_molecule<static_molecule>(*parsed);
+    return from_rdkit_molecule<static_molecule>(*parsed);
   }
   template<>
   dynamic_molecule parser<supported_format::MOL2, dynamic_molecule>(const std::string_view description) {
     std::unique_ptr<RDKit::RWMol> parsed(RDKit::Mol2BlockToMol(std::string(description), false, false));
     if (!parsed) throw std::runtime_error("RDKit failed to parse MOL2 block");
-    return convert_rdkit_molecule<dynamic_molecule>(*parsed);
+    return from_rdkit_molecule<dynamic_molecule>(*parsed);
   }
   template<>
   static_molecule parser<supported_format::PDB, static_molecule>(const std::string_view description) {
     std::unique_ptr<RDKit::RWMol> parsed(RDKit::PDBBlockToMol(std::string(description), false, false, 0, true));
     if (!parsed) throw std::runtime_error("RDKit failed to parse PDB block");
-    return convert_rdkit_molecule<static_molecule>(*parsed);
+    return from_rdkit_molecule<static_molecule>(*parsed);
   }
   template<>
   dynamic_molecule parser<supported_format::PDB, dynamic_molecule>(const std::string_view description) {
     std::unique_ptr<RDKit::RWMol> parsed(RDKit::PDBBlockToMol(std::string(description), false, false, 0, true));
     if (!parsed) throw std::runtime_error("RDKit failed to parse PDB block");
-    return convert_rdkit_molecule<dynamic_molecule>(*parsed);
+    return from_rdkit_molecule<dynamic_molecule>(*parsed);
   }
   template<>
   static_molecule parser<supported_format::SDF, static_molecule>(const std::string_view description) {
     std::unique_ptr<RDKit::RWMol> parsed(RDKit::MolBlockToMol(std::string(description), false, false, true));
     if (!parsed) throw std::runtime_error("RDKit failed to parse SDF record");
-    return convert_rdkit_molecule<static_molecule>(*parsed);
+    return from_rdkit_molecule<static_molecule>(*parsed);
   }
   template<>
   dynamic_molecule parser<supported_format::SDF, dynamic_molecule>(const std::string_view description) {
     std::unique_ptr<RDKit::RWMol> parsed(RDKit::MolBlockToMol(std::string(description), false, false, true));
     if (!parsed) throw std::runtime_error("RDKit failed to parse SDF record");
-    return convert_rdkit_molecule<dynamic_molecule>(*parsed);
+    return from_rdkit_molecule<dynamic_molecule>(*parsed);
   }
   template<>
   static_molecule parser<supported_format::MOL, static_molecule>(const std::string_view description) {
     std::unique_ptr<RDKit::RWMol> parsed(RDKit::MolBlockToMol(std::string(description), false, false, true));
     if (!parsed) throw std::runtime_error("RDKit failed to parse MOL block");
-    return convert_rdkit_molecule<static_molecule>(*parsed);
+    return from_rdkit_molecule<static_molecule>(*parsed);
   }
   template<>
   dynamic_molecule parser<supported_format::MOL, dynamic_molecule>(const std::string_view description) {
     std::unique_ptr<RDKit::RWMol> parsed(RDKit::MolBlockToMol(std::string(description), false, false, true));
     if (!parsed) throw std::runtime_error("RDKit failed to parse MOL block");
-    return convert_rdkit_molecule<dynamic_molecule>(*parsed);
+    return from_rdkit_molecule<dynamic_molecule>(*parsed);
   }
 } // namespace mudock

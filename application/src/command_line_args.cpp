@@ -35,6 +35,12 @@ command_line_arguments parse_command_line_arguments(const int argc, char* argv[]
                                       po::value(&args.ligand_path)->default_value(args.ligand_path),
                                       "Path to the prepared ligand file/stream (in PDBQT)");
   arguments_description.add_options()(
+      "output,o",
+      po::value<std::filesystem::path>(),
+      ("Optional output molecule file (" + mudock::supported_output_extensions() +
+       "); defaults to score lines on stdout")
+          .c_str());
+  arguments_description.add_options()(
       "placement",
       po::value(&placement_name)->default_value(placement_name),
       "Ligand placement: center_bbox|preserve|point|probe");
@@ -122,7 +128,9 @@ command_line_arguments parse_command_line_arguments(const int argc, char* argv[]
 
   // handle the help message
   if (vm.count("help") > 0) {
-    std::cout << "This application reads ligands from --ligand/-l and prints one score per output line."
+      std::cout << "This application reads ligands from --ligand/-l and prints one score per output line,"
+              << " or scored molecules when --output is provided (" << mudock::supported_output_extensions()
+              << ")."
               << std::endl;
     std::cout << std::endl;
     std::cout << "USAGE: " << argv[0] << " --dpf maps.dpf --ligand|-l " << args.ligand_path << " --use " << use_cpu_conf
@@ -156,6 +164,7 @@ command_line_arguments parse_command_line_arguments(const int argc, char* argv[]
   // make sure that the arguments make sense before returning them
   po::notify(vm);
   if (vm.count("dpf")) args.dpf_path = vm["dpf"].as<std::filesystem::path>();
+  if (vm.count("output")) args.output_path = vm["output"].as<std::filesystem::path>();
   if (vm.count("seed")) {
     args.knobs.seed = std::optional<size_t>{seed};
   }
@@ -211,5 +220,22 @@ mudock::supported_format validate_scoring_inputs(const command_line_arguments& a
   const auto format = mudock::parse_supported_format(args.ligand_path);
   if (!mudock::scoring_function_supports_format(args.scoring, format))
     throw std::invalid_argument("File format not supported by the selected scoring function");
+  return format;
+}
+
+std::optional<mudock::supported_format> validate_output_format(const command_line_arguments& args) {
+  if (!args.output_path) return std::nullopt;
+  if (!args.output_path->has_extension())
+    throw std::invalid_argument("Output file must have a supported extension (" +
+                                mudock::supported_output_extensions() + ")");
+
+  mudock::supported_format format{};
+  try {
+    format = mudock::parse_supported_format(*args.output_path);
+  } catch (const std::exception&) {
+    throw std::invalid_argument("Unsupported output format; use " + mudock::supported_output_extensions());
+  }
+  if (!mudock::is_supported_output_format(format))
+    throw std::invalid_argument("Unsupported output format; use " + mudock::supported_output_extensions());
   return format;
 }

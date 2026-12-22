@@ -24,7 +24,9 @@ namespace {
                             const command_line_arguments& args,
                             std::shared_ptr<mudock::autodock_grid> grid,
                             const mudock::ligand_placement placement,
-                            const std::uint64_t range_end) {
+                            const std::uint64_t range_end,
+                            const std::optional<mudock::supported_format> output_format,
+                            std::ostream& output_stream) {
     mudock::info("Pipeline selection: search=", to_string(args.search), ", score=", to_string(args.scoring));
     mudock::info("Ligand placement: ", mudock::to_string(placement.mode));
     if (args.knobs.max_translation_half_width) {
@@ -52,7 +54,10 @@ namespace {
                                                                                    args.measure_ligands,
                                                                                    args.measure_batches,
                                                                                    args.measure_force_exit,
-                                                                                   args.batch_trace);
+                                                                                   args.batch_trace,
+                                                                                   output_format,
+                                                                                   &output_stream,
+                                                                                   mudock::to_string(args.scoring));
                                        },
                                        format);
                                  };
@@ -67,6 +72,7 @@ namespace {
 int main(int argc, char** argv) {
   const auto args                         = parse_command_line_arguments(argc, argv);
   const auto in_format                    = validate_scoring_inputs(args);
+  const auto output_format                = validate_output_format(args);
   std::optional<mudock::byte_range> range = std::nullopt;
   std::optional<int> rank                 = std::nullopt;
 
@@ -77,6 +83,11 @@ int main(int argc, char** argv) {
   MPI_Comm_rank(MPI_COMM_WORLD, &mpi_rank);
   MPI_Comm_size(MPI_COMM_WORLD, &nranks);
   rank = mpi_rank;
+
+  if (output_format && nranks > 1) {
+    if (rank == 0) mudock::error("File output currently requires a single MPI process.");
+    MPI_Abort(MPI_COMM_WORLD, 2);
+  }
 
   if (rank == 0) {
     mudock::info("Running with ", nranks, " MPI processes.");
@@ -99,6 +110,14 @@ int main(int argc, char** argv) {
       in_format);
   mudock::info("rank ", *rank, ": [", range->begin, ", ", range->end, "]\n");
 #endif
+
+  std::ofstream output_file;
+  std::ostream* output_stream = &std::cout;
+  if (args.output_path) {
+    output_file.open(*args.output_path, std::ios::out | std::ios::trunc);
+    if (!output_file) throw std::runtime_error("Cannot open output file: " + args.output_path->string());
+    output_stream = &output_file;
+  }
 
   MUDOCK_MARKER_INIT;
 
@@ -149,8 +168,14 @@ int main(int argc, char** argv) {
 
   in.seekg(static_cast<std::streamoff>(effective_range.begin), std::ios::beg);
 
-  const int status =
-      run_selected_pipeline(in, in_format, args, std::move(grid), placement, effective_range.end);
+  const int status = run_selected_pipeline(in,
+                                           in_format,
+                                           args,
+                                           std::move(grid),
+                                           placement,
+                                           effective_range.end,
+                                           output_format,
+                                           *output_stream);
   MUDOCK_MARKER_CLOSE;
   if (status == EXIT_SUCCESS) {
     mudock::info("All Done!");
