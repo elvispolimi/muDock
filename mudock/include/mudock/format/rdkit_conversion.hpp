@@ -21,8 +21,6 @@ namespace mudock {
       const auto* atom = source.getAtomWithIdx(i);
       const auto index = static_cast<int>(i);
       molecule.elements(index) = parse_element_symbol(atom->getSymbol());
-      molecule.autodock_type(index) = autodock_ff::C;
-      molecule.num_hbond(index) = 0;
       molecule.charge(index) = static_cast<fp_type>(atom->getFormalCharge());
       double partial_charge{};
       if (atom->getPropIfPresent("_TriposPartialCharge", partial_charge))
@@ -56,7 +54,6 @@ namespace mudock {
                                  type,
                                  false};
     }
-    molecule.set_prepared_types(false);
     std::string property;
     if (source.getPropIfPresent("_Name", property)) molecule.properties.assign(property_type::NAME, property);
     if (source.getPropIfPresent("SCORE", property)) molecule.properties.assign(property_type::SCORE, property);

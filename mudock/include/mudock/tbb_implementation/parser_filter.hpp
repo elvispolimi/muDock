@@ -4,6 +4,7 @@
 #include <exception>
 #include <memory>
 #include <mudock/compute/safe_queue.hpp>
+#include <mudock/compute/ligand_payload_registry.hpp>
 #include <mudock/format/reader.hpp>
 #include <mudock/format/supported_format.hpp>
 #include <mudock/molecule.hpp>
@@ -18,14 +19,17 @@ namespace mudock {
     std::shared_ptr<safe_queue<static_molecule>> input_queue;
     std::atomic<std::size_t>* skipped_ligands = nullptr;
     std::atomic<bool>* stop_requested         = nullptr;
+    const ligand_payload_registry* payload_registry = nullptr;
 
   public:
     explicit parser_filter(std::shared_ptr<safe_queue<static_molecule>> input,
                            std::atomic<std::size_t>* skipped = nullptr,
-                           std::atomic<bool>* stop = nullptr)
+                           std::atomic<bool>* stop = nullptr,
+                           const ligand_payload_registry* payloads = nullptr)
         : input_queue(std::move(input)),
           skipped_ligands(skipped),
-          stop_requested(stop) {}
+          stop_requested(stop),
+          payload_registry(payloads) {}
 
     void operator()(std::string_view sv) const {
       type_of_format<format> splitter;
@@ -43,7 +47,11 @@ namespace mudock {
         const auto mol  = (next == std::string_view::npos) ? sv : sv.substr(0, next);
 
         try {
-          auto ligand         = std::make_unique<static_molecule>(mudock::parser<format, static_molecule>(mol));
+          input_metadata metadata;
+          auto ligand = std::make_unique<static_molecule>(mudock::parser_with_input_metadata<format, static_molecule>(
+              mol,
+              payload_registry != nullptr && payload_registry->requires_input_metadata() ? &metadata : nullptr));
+          if (payload_registry != nullptr) payload_registry->build(*ligand, metadata);
           const bool enqueued = input_queue->enqueue(ligand);
           if (!enqueued) {
             return;
