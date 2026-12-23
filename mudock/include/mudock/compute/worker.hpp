@@ -53,6 +53,7 @@ namespace mudock {
       }
 
       for (auto& batch_ligand: std::span(b.molecules.data(), b.num_ligands)) {
+        if (batch_ligand) batch_ligand->clear_payloads();
         output_stack->enqueue(batch_ligand);
       }
       if (batch_succeeded && batch_completed) {

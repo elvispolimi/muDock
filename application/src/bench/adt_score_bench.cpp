@@ -22,6 +22,8 @@ int main(int argc, char* argv[]) {
   protein->properties.assign(mudock::property_type::DPF_PATH, args.dpf_path->string());
 
   mudock::info("Reading ligand ", args.ligand_path, " ...");
+  mudock::ligand_payload_registry payload_registry;
+  mudock::register_autodock_payload(payload_registry);
   auto input_queue     = std::make_shared<mudock::safe_queue<mudock::static_molecule>>();
   constexpr_switch<0, mudock::get_num_supported_format(), 1>(
       [&](const auto format_index) {
@@ -38,8 +40,11 @@ int main(int argc, char* argv[]) {
         std::atomic<std::size_t> skipped_ligands{0};
         for (std::size_t ligand_index = 0; ligand_index < ligands_description.size(); ++ligand_index) {
           try {
+            mudock::input_metadata metadata;
             auto ligand = std::make_unique<mudock::static_molecule>(
-                mudock::parser<format, mudock::static_molecule>(ligands_description[ligand_index]));
+                mudock::parser_with_input_metadata<format, mudock::static_molecule>(
+                    ligands_description[ligand_index], payload_registry.requires_input_metadata() ? &metadata : nullptr));
+            payload_registry.build(*ligand, metadata);
             input_queue->enqueue(ligand);
           } catch (...) {
             skipped_ligands.fetch_add(1, std::memory_order_relaxed);

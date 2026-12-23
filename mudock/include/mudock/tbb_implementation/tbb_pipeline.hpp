@@ -11,6 +11,7 @@
 #include <memory>
 #include <exception>
 #include <mudock/compute/manager.hpp>
+#include <mudock/compute/ligand_payload_registry.hpp>
 #include <mudock/format/reader.hpp>
 #include <mudock/format/supported_format.hpp>
 #include <mudock/format/writer.hpp>
@@ -64,6 +65,8 @@ namespace mudock {
                         std::optional<supported_format> output_format = std::nullopt,
                         std::ostream* output_stream = &std::cout,
                         std::string_view scoring_function = {}) {
+    ligand_payload_registry payload_registry;
+    pipeline_t::register_ligand_payloads(payload_registry);
     auto input_queue  = std::make_shared<mudock::safe_queue<mudock::static_molecule>>();
     auto output_queue = std::make_shared<mudock::safe_queue<mudock::static_molecule>>();
     input_queue->initialize(knobs.max_tbb_queue_size);
@@ -313,7 +316,7 @@ namespace mudock {
               stream_filter<format>(in, knobs.max_bytes_per_token, end, &stop_requested))
               & oneapi::tbb::make_filter<std::string, void>(
                   oneapi::tbb::filter_mode::parallel,
-                  parser_filter<format>(input_queue, &skipped_ligands, &stop_requested)));
+                  parser_filter<format>(input_queue, &skipped_ligands, &stop_requested, &payload_registry)));
 
       info("Pipeline done: closing input queue");
       finalize_runtime();

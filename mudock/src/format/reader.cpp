@@ -12,6 +12,7 @@
 #include <vector>
 #include <mudock/format/reader.hpp>
 #include <mudock/format/rdkit_conversion.hpp>
+#include <mudock/chem/autodock_types.hpp>
 #include <GraphMol/FileParsers/FileParsers.h>
 #include <GraphMol/GraphMol.h>
 #include <GraphMol/MonomerInfo.h>
@@ -31,9 +32,10 @@ namespace mudock {
       int serial{};
       std::string atom_name;
       std::string residue_name;
+      std::string element_symbol;
       int residue_id{1};
       fp_type x{}, y{}, z{}, charge{};
-      autodock_ff type{};
+      element element_type{};
       int rigid_piece{};
     };
 
@@ -49,9 +51,11 @@ namespace mudock {
 
     template<class molecule_type>
       requires is_molecule<molecule_type>
-    molecule_type parse_pdbqt_native(const std::string_view description) {
+    molecule_type parse_pdbqt_native(const std::string_view description, input_metadata* metadata = nullptr) {
       molecule_type mol;
       std::vector<pdbqt_atom_record> atoms;
+      std::vector<std::string> input_atom_types;
+      if (metadata != nullptr) input_atom_types.reserve(64);
       std::vector<std::pair<int, int>> branches;
       std::istringstream input{std::string(description)};
       std::string line;
@@ -78,7 +82,9 @@ namespace mudock {
             atom.y = static_cast<fp_type>(std::stod(field(line, 38, 8)));
             atom.z = static_cast<fp_type>(std::stod(field(line, 46, 8)));
             atom.charge = static_cast<fp_type>(std::stod(field(line, 70, 6)));
-            atom.type = parse_autodock_type(type_token);
+            atom.element_symbol = pdbqt_element(parse_autodock_type(type_token));
+            atom.element_type = parse_element_symbol(atom.element_symbol);
+            if (metadata != nullptr) input_atom_types.push_back(type_token);
             atom.rigid_piece = current_rigid_piece;
             atoms.push_back(std::move(atom));
           } catch (const std::exception& e) {
@@ -110,14 +116,13 @@ namespace mudock {
       std::ostringstream pdb_block;
       for (std::size_t i = 0; i < atoms.size(); ++i) {
         const auto& atom = atoms[i];
-        const auto element = pdbqt_element(atom.type);
         char atom_name[5]{};
         std::snprintf(atom_name, sizeof(atom_name), "%-4.4s", atom.atom_name.c_str());
         pdb_block << "HETATM" << std::setw(5) << atom.serial << ' ' << atom_name << ' '
                  << std::setw(3) << std::left << atom.residue_name.substr(0, 3) << std::right << " A"
                  << std::setw(4) << atom.residue_id << "    " << std::fixed << std::setprecision(3)
                  << std::setw(8) << atom.x << std::setw(8) << atom.y << std::setw(8) << atom.z
-                 << "  1.00  0.00          " << std::setw(2) << std::right << element << "\n";
+                 << "  1.00  0.00          " << std::setw(2) << std::right << atom.element_symbol << "\n";
       }
       std::unique_ptr<RDKit::RWMol> rdkit_mol(RDKit::PDBBlockToMol(pdb_block.str(), false, false, 0, true));
       if (!rdkit_mol || rdkit_mol->getNumAtoms() != atoms.size())
@@ -126,7 +131,7 @@ namespace mudock {
         const auto& atom = atoms[i];
         const auto& rd_atom = *rdkit_mol->getAtomWithIdx(static_cast<unsigned int>(i));
         const auto& position = rdkit_mol->getConformer().getAtomPos(static_cast<unsigned int>(i));
-        if (parse_element_symbol(rd_atom.getSymbol()) != parse_element_symbol(pdbqt_element(atom.type)) ||
+        if (parse_element_symbol(rd_atom.getSymbol()) != atom.element_type ||
             std::abs(position.x - static_cast<double>(atom.x)) > 0.001 ||
             std::abs(position.y - static_cast<double>(atom.y)) > 0.001 ||
             std::abs(position.z - static_cast<double>(atom.z)) > 0.001)
@@ -175,22 +180,23 @@ namespace mudock {
       for (std::size_t i = 0; i < atoms.size(); ++i) {
         const auto& atom = atoms[i];
         const auto* rd_atom = rdkit_mol->getAtomWithIdx(static_cast<unsigned int>(i));
-        mol.elements(static_cast<int>(i)) = parse_element_symbol(pdbqt_element(atom.type));
+        mol.elements(static_cast<int>(i)) = atom.element_type;
         mol.is_aromatic(static_cast<int>(i)) = rd_atom->getIsAromatic();
         mol.x(static_cast<int>(i)) = atom.x;
         mol.y(static_cast<int>(i)) = atom.y;
         mol.z(static_cast<int>(i)) = atom.z;
         mol.charge(static_cast<int>(i)) = atom.charge;
-        mol.autodock_type(static_cast<int>(i)) = atom.type;
-        const auto& ff = get_description(atom.type);
-        mol.num_hbond(static_cast<int>(i)) = ff.hbond;
         mol.atom_name(static_cast<int>(i)) = atom.atom_name;
         mol.residue_name(static_cast<int>(i)) = atom.residue_name;
         mol.residue_id(static_cast<int>(i)) = atom.residue_id;
       }
       std::copy(bonds.begin(), bonds.end(), mol.get_bonds().begin());
-      mol.set_torsdof(torsdof >= 0 ? torsdof : static_cast<int>(branches.size()));
-      mol.set_prepared_types(true);
+      if (metadata != nullptr) {
+        pdbqt_input_metadata source;
+        source.atom_types = std::move(input_atom_types);
+        source.torsdof = torsdof >= 0 ? torsdof : static_cast<int>(branches.size());
+        metadata->pdbqt = std::move(source);
+      }
       if (!molecule_name.empty()) mol.properties.assign(property_type::NAME, std::move(molecule_name));
       return mol;
     }
@@ -203,6 +209,16 @@ namespace mudock {
   template<>
   dynamic_molecule parser<supported_format::PDBQT, dynamic_molecule>(const std::string_view description) {
     return parse_pdbqt_native<dynamic_molecule>(description);
+  }
+  template<>
+  static_molecule parser_with_input_metadata<supported_format::PDBQT, static_molecule>(
+      const std::string_view description, input_metadata* metadata) {
+    return parse_pdbqt_native<static_molecule>(description, metadata);
+  }
+  template<>
+  dynamic_molecule parser_with_input_metadata<supported_format::PDBQT, dynamic_molecule>(
+      const std::string_view description, input_metadata* metadata) {
+    return parse_pdbqt_native<dynamic_molecule>(description, metadata);
   }
   template<>
   static_molecule parser<supported_format::MOL2, static_molecule>(const std::string_view description) {

@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <memory>
 #include <mudock/compute/bucket_size.hpp>
+#include <mudock/compute/ligand_payload_registry.hpp>
 #include <mudock/compute/pipelines/pipeline.hpp>
 #include <mudock/compute/stages/adt_score.hpp>
 #include <mudock/compute/stages/genetic.hpp>
@@ -53,6 +54,12 @@ namespace mudock {
 
     explicit genetic_scoring_pipeline(ligand_placement placement_config = {})
         : pipeline(placement_config) {}
+
+    static void register_ligand_payloads(ligand_payload_registry& registry) {
+      scoring_t::register_ligand_payloads(registry);
+      if constexpr (requires { geometry_t::register_ligand_payloads(registry); })
+        geometry_t::register_ligand_payloads(registry);
+    }
 
     template<typename queue_type>
     auto get_pipeline(const knobs& conf,
