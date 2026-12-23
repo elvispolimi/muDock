@@ -14,10 +14,8 @@ namespace mudock {
             throw std::invalid_argument("PDBQT atom metadata does not match the parsed molecule");
 
           autodock_payload payload;
-          payload.atom_types.reserve(metadata.pdbqt->atom_types.size());
-          for (const auto& token : metadata.pdbqt->atom_types)
-            payload.atom_types.push_back(parse_autodock_type(token));
-          payload.torsdof = metadata.pdbqt->torsdof;
+          payload.atom_types = metadata.pdbqt->atom_types;
+          payload.torsdof    = metadata.pdbqt->torsdof;
           return payload;
         },
         true);
