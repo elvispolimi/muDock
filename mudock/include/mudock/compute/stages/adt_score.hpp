@@ -8,14 +8,18 @@
 #include <mutex>
 #include <utility>
 #include <mudock/batch.hpp>
-#include <mudock/chem/autodock_grid_types.hpp>
 #include <mudock/chem/autodock_grid.hpp>
 #include <mudock/format/autogrid.hpp>
+#include <mudock/chem/autodock_grid_types.hpp>
 #include <mudock/chem/autodock_ligand.hpp>
+#include <mudock/chem/autodock_payload.hpp>
+#include <mudock/compute/adt_score_payload.hpp>
+#include <mudock/compute/ligand_payload_registry.hpp>
+#include <mudock/compute/ligand_placement.hpp>
 #include <mudock/compute/stages/kernels/adt_score_kernel.hpp>
 #include <mudock/data_formats/adt_score_soa.hpp>
 #include <mudock/data_formats/protein_soa.hpp>
-#include <mudock/compute/ligand_placement.hpp>
+#include <vector>
 #if !defined(__CUDACC__) && !defined(__HIPCC__)
   #include <mudock/compute/buffer_utils.hpp>
   #include <mudock/compute/scoring.hpp>
@@ -46,21 +50,19 @@ namespace mudock {
     adt_score_grid_data(std::shared_ptr<queue_type> queue, const knobs& configuration)
         : buffer(std::make_shared<buffer_type>(std::move(queue), configuration)) {}
 
-    static std::shared_ptr<adt_score_grid_data> get_shared(std::shared_ptr<queue_type> queue,
-                                                               const knobs& configuration,
-                                                               const autodock_grid& grid) {
+    static std::shared_ptr<adt_score_grid_data>
+        get_shared(std::shared_ptr<queue_type> queue, const knobs& configuration, const autodock_grid& grid) {
       static std::mutex cache_mutex;
       static std::map<std::pair<int, device_type>, std::shared_ptr<adt_score_grid_data>> cache;
       std::shared_ptr<adt_score_grid_data> resource;
       {
         std::lock_guard lock(cache_mutex);
-        const auto key = std::pair{queue->get_id(), queue->get_dev_type()};
+        const auto key   = std::pair{queue->get_id(), queue->get_dev_type()};
         const auto found = cache.find(key);
         if (found != cache.end()) {
           resource = found->second;
         } else {
-          resource = std::make_shared<adt_score_grid_data>(
-              queue, configuration);
+          resource = std::make_shared<adt_score_grid_data>(queue, configuration);
           cache.emplace(key, resource);
         }
       }
@@ -80,15 +82,15 @@ namespace mudock {
           static_cast<int>(grid.get_size_xyz() * num_autodock_grids())};
       buffer->bind_dimensions(sizes);
       auto protein_view = buffer->host_view();
-      auto bounds = protein_view.protein_bounds();
-      auto dimensions = protein_view.protein_dimensions();
-      auto maps = protein_view.protein_maps();
+      auto bounds       = protein_view.protein_bounds();
+      auto dimensions   = protein_view.protein_dimensions();
+      auto maps         = protein_view.protein_maps();
 
       std::memcpy(bounds.minimum().data(), grid.get_min_p(), 3 * sizeof(fp_type));
       std::memcpy(bounds.maximum().data(), grid.get_max_p(), 3 * sizeof(fp_type));
       std::memcpy(bounds.center().data(), grid.get_center_p(), 3 * sizeof(fp_type));
-      dimensions.size_x() = static_cast<int>(grid.get_size_x());
-      dimensions.size_xy() = static_cast<int>(grid.get_size_xy());
+      dimensions.size_x()   = static_cast<int>(grid.get_size_x());
+      dimensions.size_xy()  = static_cast<int>(grid.get_size_xy());
       dimensions.size_xyz() = static_cast<int>(grid.get_size_xyz());
       std::memcpy(maps.maps().data(),
                   grid.get_maps_pointer(),
@@ -140,18 +142,22 @@ namespace mudock {
         mudock::load_common_data(batch, host_view);
       load_coordinates(batch, host_view.pose_coordinates(), scores_per_ligand);
 
-      auto adt_view = host_view.scoring_data();
-      auto atom_view = adt_view.atom_data();
-      auto num_nonbond_view = adt_view.num_nonbond_data();
-      auto nonbond_view = adt_view.nonbond_data();
+      auto adt_view                     = host_view.scoring_data();
+      auto atom_view                    = adt_view.atom_data();
+      auto num_nonbond_view             = adt_view.num_nonbond_data();
+      auto nonbond_view                 = adt_view.nonbond_data();
       num_nonbond_view.num_nonbond()[0] = 0;
 
-      auto grid_host_view = grid_data->buffer->host_view();
+      auto grid_host_view     = grid_data->buffer->host_view();
       const int map_flat_size = grid_host_view.protein_dimensions().size_xyz();
+      torsion_corrections.resize(static_cast<std::size_t>(batch_ligands));
       for (int ligand_index{0}; ligand_index < batch_ligands; ++ligand_index) {
-        auto &ligand = *batch.molecules[ligand_index];
+        auto& ligand = *batch.molecules[ligand_index];
 
-        autodock_ligand adt_ligand{ligand};
+        autodock_ligand adt_ligand{ligand, ligand.get_payload<autodock_payload>()};
+        torsion_corrections[static_cast<std::size_t>(ligand_index)] =
+            static_cast<fp_type>(adt_ligand.torsdof() - ligand.num_rotamers()) *
+            autodock_parameters::coeff_tors;
 
         for (int atom_index = 0; atom_index < ligand.num_atoms(); ++atom_index) {
           const auto type = static_cast<autodock_grid_type>(adt_ligand.atom_map_index()[atom_index]);
@@ -182,11 +188,13 @@ namespace mudock {
                     adt_ligand.non_bond_xB(),
                     non_bond_size * sizeof(int));
         num_nonbond_view.num_nonbond()[ligand_index + 1] =
-          static_cast<int>(num_nonbond_view.num_nonbond()[ligand_index] + non_bond_size);
+            static_cast<int>(num_nonbond_view.num_nonbond()[ligand_index] + non_bond_size);
 
         // Autodock typing
         std::memcpy(atom_view.vols().data() + stride_atoms, adt_ligand.vol(), num_atoms * sizeof(fp_type));
-        std::memcpy(atom_view.solpars().data() + stride_atoms, adt_ligand.solpar(), num_atoms * sizeof(fp_type));
+        std::memcpy(atom_view.solpars().data() + stride_atoms,
+                    adt_ligand.solpar(),
+                    num_atoms * sizeof(fp_type));
         std::memcpy(atom_view.charges().data() + stride_atoms, ligand.charge(), num_atoms * sizeof(fp_type));
 
         std::memcpy(atom_view.map_offsets().data() + stride_atoms,
@@ -209,19 +217,19 @@ namespace mudock {
     void operator()() {
       assert(((this->data->host_view().scores().metadata().size() % batch_ligands) == 0) &&
              "Number of scores is not a multiple of ligands in the batch");
-      auto device_view         = this->data->device_view();
-      auto batch_view          = device_view.batch_info();
-      auto coordinates         = device_view.pose_coordinates();
-      auto scores              = device_view.scores();
-      auto adt_view            = device_view.scoring_data();
-      auto atom_view           = adt_view.atom_data();
-      auto nonbond_view        = adt_view.nonbond_data();
-      auto nonbond_offsets     = adt_view.num_nonbond_data();
+      auto device_view      = this->data->device_view();
+      auto batch_view       = device_view.batch_info();
+      auto coordinates      = device_view.pose_coordinates();
+      auto scores           = device_view.scores();
+      auto adt_view         = device_view.scoring_data();
+      auto atom_view        = adt_view.atom_data();
+      auto nonbond_view     = adt_view.nonbond_data();
+      auto nonbond_offsets  = adt_view.num_nonbond_data();
       auto grid_device_view = grid_data->buffer->device_view();
       auto grid_host_view   = grid_data->buffer->host_view();
       auto bounds           = grid_device_view.protein_bounds();
       auto dimensions       = grid_host_view.protein_dimensions();
-      const auto *maps      = grid_data->buffer->get_queue()->obj_required()
+      const auto* maps      = grid_data->buffer->get_queue()->obj_required()
                                   ? grid_device_view.protein_maps().maps().data()
                                   : grid_host_view.protein_maps().maps().data();
       const int scores_per_ligand =
@@ -265,15 +273,15 @@ namespace mudock {
     }
 
     static std::size_t get_private_ligand_mem(const int max_atoms, const knobs) {
-      const std::size_t non_bonds_atoms = static_cast<std::size_t>(max_atoms) *
-                                          static_cast<std::size_t>(max_atoms);
+      const std::size_t non_bonds_atoms =
+          static_cast<std::size_t>(max_atoms) * static_cast<std::size_t>(max_atoms);
       std::size_t mem{0};
-      mem += sizeof(fp_type) * 3 * max_atoms;                         // vols, solpars, charges
-      mem += sizeof(int) * max_atoms;                                 // map_offsets
-      mem += sizeof(int);                                           // num_nonbond (plus one fixed batch sentinel)
-      mem += sizeof(int) * 2 * non_bonds_atoms;                       // nonbond_a1, nonbond_a2
-      mem += sizeof(fp_type) * 2 * non_bonds_atoms;                   // nonbond_cA, nonbond_cB
-      mem += sizeof(int) * non_bonds_atoms;                           // nonbond_xB
+      mem += sizeof(fp_type) * 3 * max_atoms;       // vols, solpars, charges
+      mem += sizeof(int) * max_atoms;               // map_offsets
+      mem += sizeof(int);                           // num_nonbond (plus one fixed batch sentinel)
+      mem += sizeof(int) * 2 * non_bonds_atoms;     // nonbond_a1, nonbond_a2
+      mem += sizeof(fp_type) * 2 * non_bonds_atoms; // nonbond_cA, nonbond_cB
+      mem += sizeof(int) * non_bonds_atoms;         // nonbond_xB
       return mem;
     }
 
@@ -289,23 +297,21 @@ namespace mudock {
     std::shared_ptr<adt_score_grid_data<queue_type>> grid_data;
     point3D placement_center;
     ligand_placement placement;
+    std::vector<fp_type> torsion_corrections;
 
-    void teardown_impl(batch<static_molecule> &batch) override {
+    void teardown_impl(batch<static_molecule>& batch) override {
       assert(batch.num_ligands == batch_ligands && "Scoring algorithm received different batch for teardown");
 
-      const int scores_per_ligand = static_cast<int>(
-          this->data->host_view().scores().metadata().size() / batch_ligands);
-      this->data->copy_device2host_block(
-          [](auto& data) -> decltype(auto) { return data.scores(); });
+      const int scores_per_ligand =
+          static_cast<int>(this->data->host_view().scores().metadata().size() / batch_ligands);
+      this->data->copy_device2host_block([](auto& data) -> decltype(auto) { return data.scores(); });
       (*this->data).get_queue()->synchronize();
       auto score_view = this->data->host_view().scores();
       for (int ligand_index{0}; ligand_index < batch_ligands; ++ligand_index) {
-        auto &ligand          = *batch.molecules[ligand_index];
+        auto& ligand          = *batch.molecules[ligand_index];
         const int score_index = ligand_index * scores_per_ligand;
-        // AD4's torsional free-energy term uses the PDBQT TORSDOF field, which
-        // can differ from the rotatable bonds represented in the parsed tree.
-        const auto torsion_correction =
-            static_cast<fp_type>(ligand.torsdof() - ligand.num_rotamers()) * autodock_parameters::coeff_tors;
+        // AD4's TORSDOF correction was prepared through autodock_ligand.
+        const auto torsion_correction = torsion_corrections[static_cast<std::size_t>(ligand_index)];
         for (int score_offset = 0; score_offset < scores_per_ligand; ++score_offset)
           score_view.scores()[score_index + score_offset] += torsion_correction;
         ligand.properties.assign(property_type::SCORE, std::to_string(score_view.scores()[score_index]));
@@ -316,6 +322,10 @@ namespace mudock {
 
 #if !defined(__CUDACC__) && !defined(__HIPCC__)
   struct adt_score {
+    static void register_ligand_payloads(ligand_payload_registry& registry) {
+      register_autodock_payload(registry);
+    }
+
     template<typename buffer_type, bool LoadCommonData = true>
     using stage = adt_score_stage<buffer_type, LoadCommonData>;
 
@@ -324,9 +334,10 @@ namespace mudock {
     template<typename Batch>
     static auto batch_sizes(const Batch& batch, const knobs&) {
       const int ligands = batch.num_ligands;
-      const int atoms = batch.batch_max_atoms;
-      return std::array<typename data_layout::size_type, data_layout::blocksNumber>{
-          ligands * atoms, ligands + 1, ligands * atoms * atoms};
+      const int atoms   = batch.batch_max_atoms;
+      return std::array<typename data_layout::size_type, data_layout::blocksNumber>{ligands * atoms,
+                                                                                    ligands + 1,
+                                                                                    ligands * atoms * atoms};
     }
   };
 #endif

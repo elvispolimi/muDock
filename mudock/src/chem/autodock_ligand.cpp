@@ -132,8 +132,8 @@ namespace mudock {
       const int& a1 = non_bond_list_a1[index];
       const int& a2 = non_bond_list_a2[index];
 
-      const auto& hbond_i    = this->get_base_molecule().num_hbond(a1);
-      const auto& hbond_j    = this->get_base_molecule().num_hbond(a2);
+      const auto& hbond_i    = num_hbond(a1);
+      const auto& hbond_j    = num_hbond(a2);
       const auto& Rij_hb_i   = Rij_hb(a1);
       const auto& Rij_hb_j   = Rij_hb(a2);
       const auto& Rii_i      = Rii(a1);
