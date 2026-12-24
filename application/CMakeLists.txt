@@ -5,10 +5,12 @@
 # headers
 set(header_path "${CMAKE_CURRENT_SOURCE_DIR}/src")
 list(APPEND header_files "${header_path}/command_line_args.hpp")
+list(APPEND header_files "${header_path}/application_utils.hpp")
 
 # sources
 set(source_path "${CMAKE_CURRENT_SOURCE_DIR}/src")
 list(APPEND source_files "${header_path}/command_line_args.cpp"
+                         "${header_path}/application_utils.cpp"
                          "${source_path}/main.cpp")
 
 # ##############################################################################
@@ -25,18 +27,37 @@ function(mudock_configure_application_target target include_dir)
                POSITION_INDEPENDENT_CODE FALSE)
   target_compile_options("${target}" PRIVATE -fno-plt)
   target_link_options("${target}" PRIVATE -Wl,-z,now)
-  if(NOT MUDOCK_ENABLE_OMP)
+  if(NOT MUDOCK_ENABLE_OMP_OFFLOAD)
     target_compile_options("${target}" PRIVATE -Wno-unknown-pragmas)
   endif()
   if(MUDOCK_ENABLE_GH)
     target_link_libraries("${target}" PRIVATE hwy::hwy)
   endif()
-  if(MUDOCK_ENABLE_OMP OR MUDOCK_ENABLE_OMP_OFFLOAD)
+  if(MUDOCK_ENABLE_OMP_OFFLOAD)
     target_link_libraries("${target}" PRIVATE OpenMP::OpenMP_CXX)
   endif()
   if(MUDOCK_ENABLE_OMP_OFFLOAD)
-    target_compile_options("${target}" PRIVATE "-fopenmp-targets=nvptx64")
-    target_link_options("${target}" PRIVATE "-fopenmp-targets=nvptx64")
+    if(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+      if(GPU_PLATFORM STREQUAL "nvidia")
+        set(_mudock_omp_target "nvptx64")
+      elseif(GPU_PLATFORM STREQUAL "amd")
+        set(_mudock_omp_target "amdgcn-amd-amdhsa")
+      else()
+        message(FATAL_ERROR "Clang OpenMP offloading is unsupported for ${GPU_PLATFORM}")
+      endif()
+      target_compile_options("${target}" PRIVATE "-fopenmp-targets=${_mudock_omp_target}")
+      target_link_options("${target}" PRIVATE "-fopenmp-targets=${_mudock_omp_target}")
+    elseif(CMAKE_CXX_COMPILER_ID MATCHES "GNU")
+      if(GPU_PLATFORM STREQUAL "nvidia")
+        set(_mudock_omp_target "nvptx-none")
+      elseif(GPU_PLATFORM STREQUAL "amd")
+        set(_mudock_omp_target "amdgcn-amdhsa")
+      else()
+        message(FATAL_ERROR "GCC OpenMP offloading is unsupported for ${GPU_PLATFORM}")
+      endif()
+      target_compile_options("${target}" PRIVATE "-foffload=${_mudock_omp_target}")
+      target_link_options("${target}" PRIVATE "-foffload=${_mudock_omp_target}")
+    endif()
   endif()
 endfunction()
 
@@ -70,10 +91,6 @@ endif()
 # ##############################################################################
 # ### Declare the install step
 # ##############################################################################
-add_executable_mudock(converter "${CMAKE_CURRENT_SOURCE_DIR}/src/converter.cpp")
-mudock_configure_application_target(converter "${header_path}")
-mudock_link_application_target(converter)
-
 # ##############################################################################
 # ### Declare the install step
 # ##############################################################################

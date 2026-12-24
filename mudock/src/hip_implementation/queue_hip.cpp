@@ -1,52 +1,44 @@
-#include <algorithm>
-#include <mudock/compute/devices_memory.hpp>
+#include <mudock/compute/ordered_submission.hpp>
 #include <mudock/compute/reorder_buffer.hpp>
 #include <mudock/hip_implementation/hip_utils.hpp>
 #include <mudock/hip_implementation/queue_hip.hpp>
 #include <mudock/log.hpp>
 #include <mudock/type_alias.hpp>
 #include <mudock/utils.hpp>
-#include <mutex>
 
 namespace mudock {
-#ifdef MUDOCK_KERNEL_LOCK
   namespace {
-    constexpr int k_max_devices_kernel_lock = 16;
+    struct hip_kernel_order_backend {
+      using event_type = hipEvent_t;
+      [[maybe_unused]] static constexpr bool retain_lock_storage = false;
 
-    struct device_kernel_lock {
-      std::mutex mutex;
-      hipEvent_t event{};
-      bool event_created{false};
-      bool has_event{false};
+      [[maybe_unused]] static event_type create_event(const int device_id) {
+        MUDOCK_CHECK(hipSetDevice(device_id));
+        event_type event{};
+        MUDOCK_CHECK(hipEventCreateWithFlags(&event, hipEventDisableTiming));
+        return event;
+      }
 
-      ~device_kernel_lock() noexcept(false) {
-        if (event_created) {
-          (void) hipEventDestroy(event); // best-effort at teardown; runtime may already be shutdown
-        }
+      [[maybe_unused]] static void destroy_event(const event_type event) {
+        if (event) (void) hipEventDestroy(event); // runtime may already be shut down
+      }
+
+      template<class Launch>
+      static event_type submit(hipStream_t stream,
+                               const event_type* previous,
+                               const event_type event,
+                               Launch&& launch) {
+        if (previous) MUDOCK_CHECK(hipStreamWaitEvent(stream, *previous, 0));
+        std::forward<Launch>(launch)();
+        if (event) MUDOCK_CHECK(hipEventRecord(event, stream));
+        return event;
       }
     };
-
-    device_memory_array<k_max_devices_kernel_lock, device_kernel_lock> hip_kernel_locks;
-
-    device_kernel_lock* get_kernel_lock(const int dev) {
-      hip_kernel_locks.init(dev, std::function<std::unique_ptr<device_kernel_lock>()>([&]() {
-                              MUDOCK_CHECK(hipSetDevice(dev));
-                              auto lock = std::make_unique<device_kernel_lock>();
-                              MUDOCK_CHECK(hipEventCreateWithFlags(&lock->event, hipEventDisableTiming));
-                              lock->event_created = true;
-                              lock->has_event     = false;
-                              return lock;
-                            }));
-      return hip_kernel_locks.v[dev].get_data();
-    }
   } // namespace
-#endif
 
   struct queue_hip::impl {
     hipStream_t stream;
     int device_id;
-    std::size_t allocated_bytes{0};
-    std::size_t peak_allocated_bytes{0};
     impl(const int id) {
       device_id = id;
       MUDOCK_CHECK(hipSetDevice(static_cast<int>(id)));
@@ -80,21 +72,10 @@ namespace mudock {
 
     // const std::size_t shared_mem =
     //     std::max(configuration.population_number, static_cast<std::size_t>(BLOCK_SIZE)) * sizeof(fp_type);
-#ifdef MUDOCK_KERNEL_LOCK
-    auto* lock = get_kernel_lock(impl_->device_id);
-    std::unique_lock<std::mutex> guard(lock->mutex);
-    if (lock->has_event) {
-      MUDOCK_CHECK(hipStreamWaitEvent(impl_->stream, lock->event, 0));
-    }
-#endif
-
-    MUDOCK_CHECK(hipLaunchKernel(f, grid, block, args, 0, impl_->stream));
-    MUDOCK_CHECK_KERNELCALL();
-
-#ifdef MUDOCK_KERNEL_LOCK
-    MUDOCK_CHECK(hipEventRecord(lock->event, impl_->stream));
-    lock->has_event = true;
-#endif
+    launch_ordered_kernel<hip_kernel_order_backend>(impl_->device_id, impl_->stream, [&] {
+      MUDOCK_CHECK(hipLaunchKernel(f, grid, block, args, 0, impl_->stream));
+      MUDOCK_CHECK_KERNELCALL();
+    });
   };
   void queue_hip::launch_kernel(void* f, void* args[], const int gridDim, const int blockDim) {
     assert(gridDim >= 0 && blockDim >= 0);
@@ -103,14 +84,10 @@ namespace mudock {
 
   void queue_hip::alloc(void** ptr, const size_t bytes) {
     MUDOCK_CHECK(hipMallocAsync(ptr, bytes, impl_->stream));
-    impl_->allocated_bytes += bytes;
-    impl_->peak_allocated_bytes = std::max(impl_->peak_allocated_bytes, impl_->allocated_bytes);
   };
-  void queue_hip::free(void** ptr, const size_t bytes) {
+  void queue_hip::free(void** ptr, const size_t) {
     if (*ptr != nullptr) {
       MUDOCK_CHECK(hipFreeAsync(*ptr, impl_->stream));
-      assert(impl_->allocated_bytes >= bytes);
-      impl_->allocated_bytes -= bytes;
       *ptr = nullptr;
     }
   };
@@ -140,8 +117,5 @@ namespace mudock {
   };
 
   void queue_hip::synchronize() { MUDOCK_CHECK(hipStreamSynchronize(impl_->stream)); };
-
-  // std::size_t queue_hip::allocated_bytes() const { return impl_->allocated_bytes; }
-  // std::size_t queue_hip::peak_allocated_bytes() const { return impl_->peak_allocated_bytes; }
 
 } // namespace mudock

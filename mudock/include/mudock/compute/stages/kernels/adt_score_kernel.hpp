@@ -34,6 +34,8 @@ namespace mudock {
                      const int map_index_x_,
                      const int map_index_xy_,
                      const int map_index_xyz_,
+                     const fp_type inv_spacing_,
+                     const fp_type smoothing_,
                      fp_type *__restrict__ scores_b_,
                      std::shared_ptr<queue_type> q_)
         : scores_per_ligand(scores_per_ligand_),
@@ -61,6 +63,8 @@ namespace mudock {
           map_index_x(map_index_x_),
           map_index_xy(map_index_xy_),
           map_index_xyz(map_index_xyz_),
+          inv_spacing(inv_spacing_),
+          smoothing(smoothing_),
           scores_b(scores_b_),
           q(q_) {}
 
@@ -99,6 +103,8 @@ namespace mudock {
     const int map_index_x;
     const int map_index_xy;
     const int map_index_xyz;
+    const fp_type inv_spacing;
+    const fp_type smoothing;
     fp_type *__restrict__ scores_b;
     std::shared_ptr<queue_type> q;
   };

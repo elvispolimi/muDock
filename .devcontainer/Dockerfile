@@ -10,11 +10,14 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     gdb \
     git \
     libboost-all-dev \
-    libopenbabel-dev \
+    libcoordgen-dev \
+    libeigen3-dev \
+    libmaeparser-dev \
+    librdkit-dev \
     libtbb-dev \
     ninja-build \
-    openbabel \
     pkg-config \
     python3 \
+    python3-numpy \
     ripgrep \
     && rm -rf /var/lib/apt/lists/*

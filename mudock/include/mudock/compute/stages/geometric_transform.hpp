@@ -30,10 +30,10 @@ namespace mudock {
   struct geometric_stage: public transform<buffer_type, LoadCommonData> {
     using queue_t = typename buffer_type::queue_t;
 
-    geometric_stage(std::shared_ptr<buffer_type> _data, dynamic_molecule& protein,
+    geometric_stage(std::shared_ptr<buffer_type> _data, const point3D placement_center_,
               ligand_placement _placement = {})
         : transform<buffer_type, LoadCommonData>(_data),
-          protein_center(protein.get_center()),
+          placement_center(placement_center_),
           placement(_placement) {};
 
     void prepare(batch<static_molecule>& batch) {
@@ -63,7 +63,7 @@ namespace mudock {
         // Atoms and bonds
         const int num_atoms = ligand.num_atoms();
         // Place the molecule according to the selected initial placement policy.
-        apply_ligand_placement(ligand, placement, protein_center);
+        apply_ligand_placement(ligand, placement, placement_center);
 
         const auto num_rotamers = ligand.num_rotamers();
         assert(batch_atoms - 3 > num_rotamers);
@@ -151,7 +151,7 @@ namespace mudock {
   private:
     int batch_ligands;
     int batch_atoms;
-    point<fp_type, 3> protein_center;
+    point3D placement_center;
     ligand_placement placement;
     const chromosome* chromosomes_ = nullptr;
 

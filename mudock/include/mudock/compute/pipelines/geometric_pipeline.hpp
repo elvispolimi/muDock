@@ -9,7 +9,7 @@
 #include <mudock/cpp_implementation/chromosome.hpp>
 #include <mudock/data_formats/genetic_soa.hpp>
 #include <mudock/data_formats/soa_buffer.hpp>
-#include <utility>
+#include <mudock/molecule.hpp>
 
 namespace mudock {
   struct geometric_pipeline_data: GeometricPipelineData<> {
@@ -35,24 +35,24 @@ namespace mudock {
   };
 
   struct geometric_pipeline: pipeline {
-    using pipeline::pipeline;
     using pipeline_data_layouts = geometric_pipeline_data;
 
-    geometric_pipeline(std::shared_ptr<dynamic_molecule> protein_ptr,
+    geometric_pipeline(point3D placement_center,
                        ligand_placement placement_config = {})
-        : pipeline(std::move(protein_ptr), placement_config) {}
+        : pipeline(placement_config), placement_center(placement_center) {}
 
     template<typename queue_type>
     auto get_pipeline(const knobs& conf,
                       const int id,
                       const device_type device,
+                      std::shared_ptr<const dynamic_molecule>,
                       const std::size_t capacity_bytes = 1000000000) {
       using buffer_type = soa_buffer<pipeline_data_layouts, queue_type>;
       using geometric_stage = typename geometric::template stage<buffer_type, true>;
       return geometric_stage(std::make_shared<buffer_type>(std::make_shared<queue_type>(id, device),
                                                            conf,
                                                            capacity_bytes),
-                             *protein,
+                             placement_center,
                              placement);
     }
 
@@ -69,5 +69,8 @@ namespace mudock {
       const auto max_bucket_size = std::max<std::size_t>(1, max_mem / total_bytes_per_ligand);
       return resolve_stage_bucket_size("GEOMETRIC", atoms, max_bucket_size, total_bytes_per_ligand);
     }
+
+  protected:
+    point3D placement_center;
   };
 } // namespace mudock

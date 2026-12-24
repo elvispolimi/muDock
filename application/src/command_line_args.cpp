@@ -3,6 +3,7 @@
 #include <boost/program_options.hpp>
 #include <cstddef>
 #include <iostream>
+#include <mudock/compute/pipelines/pipeline_selector.hpp>
 #include <optional>
 #include <stdexcept>
 #include <string>
@@ -26,10 +27,19 @@ command_line_arguments parse_command_line_arguments(const int argc, char* argv[]
   arguments_description.add_options()("help,h", "print this help message");
   arguments_description.add_options()("protein,p",
                                       po::value(&args.protein_path)->default_value(args.protein_path),
-                                      "Path to the protein file (in PDB)");
+                                      "Path to the protein structure, for scoring functions that use it");
+  arguments_description.add_options()("dpf",
+                                      po::value<std::filesystem::path>(),
+                                      "AutoDock DPF referencing precomputed AutoGrid maps (required for ADT)");
   arguments_description.add_options()("ligand,l",
                                       po::value(&args.ligand_path)->default_value(args.ligand_path),
-                                      "Path to the ligands file (in MOL2)");
+                                      "Path to the prepared ligand file/stream (in PDBQT)");
+  arguments_description.add_options()(
+      "output,o",
+      po::value<std::filesystem::path>(),
+      ("Optional output molecule file (" + mudock::supported_output_extensions() +
+       "); defaults to score lines on stdout")
+          .c_str());
   arguments_description.add_options()(
       "placement",
       po::value(&placement_name)->default_value(placement_name),
@@ -74,7 +84,7 @@ command_line_arguments parse_command_line_arguments(const int argc, char* argv[]
                                       "Search algorithm to apply: none|genetic");
   arguments_description.add_options()("score",
                                       po::value(&score_name)->default_value(score_name),
-                                      "Scoring function to apply: adt");
+                                      "Scoring function to apply: none|adt");
   // define the knobs command line arguments
   po::options_description knobs_description("Virtual Screening Knobs");
   knobs_description.add_options()(
@@ -118,20 +128,22 @@ command_line_arguments parse_command_line_arguments(const int argc, char* argv[]
 
   // handle the help message
   if (vm.count("help") > 0) {
-    std::cout << "This application reads ligands from --ligand/-l and prints one score per output line."
+    std::cout << "This application reads ligands from --ligand/-l. When no search or scoring algorithm is"
+              << " selected, --output converts the input to the requested format ("
+              << mudock::supported_output_extensions() << "). Otherwise it runs the selected pipeline and"
+              << " writes processed molecules when --output is provided."
               << std::endl;
     std::cout << std::endl;
-    std::cout << "USAGE: " << argv[0] << " --protein|-p " << args.protein_path << " --ligand|-l "
-              << args.ligand_path << " --use " << use_cpu_conf
-              << " [--search none|genetic] [--score adt] [MORE_CONFIGS...] [KNOBS] " << std::endl;
+    std::cout << "USAGE: " << argv[0] << " --dpf maps.dpf --ligand|-l " << args.ligand_path << " --use " << use_cpu_conf
+              << " [--search ALGORITHM] [--score SCORER] [MORE_CONFIGS...] [KNOBS] " << std::endl;
     std::cout << std::endl;
     std::cout << arguments_description << std::endl;
     std::cout << std::endl;
     std::cout << knobs_description << std::endl;
     std::cout << std::endl;
     std::cout << "Pipeline selection:" << std::endl
-              << "  --search none --score adt      adt scoring only" << std::endl
-              << "  --search genetic --score adt   genetic + adt" << std::endl;
+              << "  Leave search and scoring unset to convert input to the --output format." << std::endl
+              << "  Select a search and/or scoring algorithm to run the corresponding pipeline." << std::endl;
     std::cout << std::endl;
     std::cout << "The use flag accepts one or more configurations that describe which implementation"
               << std::endl
@@ -139,7 +151,7 @@ command_line_arguments parse_command_line_arguments(const int argc, char* argv[]
               << "It has the following grammar: " << std::endl
               << "  --use CONFIGURATION [CONFIGURATION ...]" << std::endl
               << "  CONFIGURATION  -> IMPLEMENTATION:DEVICE:IDS[:WORKERS][:MEMORY_BYTES]" << std::endl
-              << "  IMPLEMENTATION -> backend token such as CPP, CUDA, HIP, SYCL, GH, XSIMD" << std::endl
+              << "  IMPLEMENTATION -> backend token such as CPP, CUDA, HIP, SYCL, OMP, GH, XSIMD" << std::endl
               << "  DEVICE         -> CPU|GPU" << std::endl
               << "  IDS            -> GROUP[,GROUP]*" << std::endl
               << "  GROUP          -> <device_id>|<device_id>-<device_id>" << std::endl
@@ -152,6 +164,9 @@ command_line_arguments parse_command_line_arguments(const int argc, char* argv[]
 
   // make sure that the arguments make sense before returning them
   po::notify(vm);
+  args.protein_path_supplied = vm.count("protein") > 0;
+  if (vm.count("dpf")) args.dpf_path = vm["dpf"].as<std::filesystem::path>();
+  if (vm.count("output")) args.output_path = vm["output"].as<std::filesystem::path>();
   if (vm.count("seed")) {
     args.knobs.seed = std::optional<size_t>{seed};
   }
@@ -197,4 +212,32 @@ command_line_arguments parse_command_line_arguments(const int argc, char* argv[]
   if (args.placement_mode != mudock::ligand_placement_mode::probe && !args.probe_path.empty())
     throw std::runtime_error("--probe is only valid with --placement probe");
   return args;
+}
+
+mudock::supported_format validate_scoring_inputs(const command_line_arguments& args) {
+  if (mudock::scoring_function_requires_dpf(args.scoring) && !args.dpf_path)
+    throw std::invalid_argument("Scoring function '" + std::string(mudock::to_string(args.scoring)) +
+                                "' requires --dpf with precomputed AutoGrid maps");
+
+  const auto format = mudock::parse_supported_format(args.ligand_path);
+  if (!mudock::scoring_function_supports_format(args.scoring, format))
+    throw std::invalid_argument("File format not supported by the selected scoring function");
+  return format;
+}
+
+std::optional<mudock::supported_format> validate_output_format(const command_line_arguments& args) {
+  if (!args.output_path) return std::nullopt;
+  if (!args.output_path->has_extension())
+    throw std::invalid_argument("Output file must have a supported extension (" +
+                                mudock::supported_output_extensions() + ")");
+
+  mudock::supported_format format{};
+  try {
+    format = mudock::parse_supported_format(*args.output_path);
+  } catch (const std::exception&) {
+    throw std::invalid_argument("Unsupported output format; use " + mudock::supported_output_extensions());
+  }
+  if (!mudock::is_supported_output_format(format))
+    throw std::invalid_argument("Unsupported output format; use " + mudock::supported_output_extensions());
+  return format;
 }

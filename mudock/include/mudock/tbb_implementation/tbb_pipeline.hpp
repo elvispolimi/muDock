@@ -9,8 +9,11 @@
 #include <istream>
 #include <limits>
 #include <memory>
+#include <exception>
 #include <mudock/compute/manager.hpp>
+#include <mudock/format/reader.hpp>
 #include <mudock/format/supported_format.hpp>
+#include <mudock/format/writer.hpp>
 #include <mudock/molecule.hpp>
 #include <mudock/mudock.hpp>
 #include <mudock/tbb_implementation/parser_filter.hpp>
@@ -19,7 +22,10 @@
 #include <oneapi/tbb/parallel_pipeline.h>
 #include <mutex>
 #include <optional>
+#include <ostream>
 #include <string>
+#include <string_view>
+#include <stdexcept>
 #include <thread>
 #include <vector>
 
@@ -47,13 +53,17 @@ namespace mudock {
                         const std::vector<std::string>& configurations,
                         const knobs& knobs,
                         pipeline_t& pipeline,
+                        std::shared_ptr<const dynamic_molecule> protein,
                         std::size_t end = std::numeric_limits<std::size_t>::max(),
                         std::optional<double> time_limit_sec = std::nullopt,
                         std::optional<double> observer_sec = std::nullopt,
                         std::optional<std::size_t> measure_ligands = std::nullopt,
                         std::optional<std::size_t> measure_batches = std::nullopt,
                         bool measure_force_exit = false,
-                        bool trace_batches = false) {
+                        bool trace_batches = false,
+                        std::optional<supported_format> output_format = std::nullopt,
+                        std::ostream* output_stream = &std::cout,
+                        std::string_view scoring_function = {}) {
     auto input_queue  = std::make_shared<mudock::safe_queue<mudock::static_molecule>>();
     auto output_queue = std::make_shared<mudock::safe_queue<mudock::static_molecule>>();
     input_queue->initialize(knobs.max_tbb_queue_size);
@@ -147,21 +157,42 @@ namespace mudock {
       complete_if_ready();
     };
 
+    std::exception_ptr writer_exception;
     std::thread writer([&] {
-      std::string buf;
-      buf.reserve(1 << 20);
-
-      std::size_t lines = 0;
-      for (auto x = output_queue->dequeue(); x; x = output_queue->dequeue()) {
-        detail::append_ligand(buf, *x);
-
-        if (++lines % 4096 == 0) {
-          std::cout << buf;
-          buf.clear();
+      try {
+        if (!output_format) {
+          std::string buf;
+          buf.reserve(1 << 20);
+          std::size_t lines = 0;
+          for (auto x = output_queue->dequeue(); x; x = output_queue->dequeue()) {
+            detail::append_ligand(buf, *x);
+            if (++lines % 4096 == 0) {
+              *output_stream << buf;
+              buf.clear();
+            }
+          }
+          if (!buf.empty()) *output_stream << buf;
+        } else {
+          for (auto x = output_queue->dequeue(); x; x = output_queue->dequeue()) {
+            try {
+              constexpr_switch<0, get_num_supported_format(), 1>(
+                  [&](const auto index) {
+                    constexpr auto selected = static_cast<supported_format>(decltype(index)::value);
+                    if constexpr (is_supported_output_format(selected))
+                      mudock::writer<selected>(*x, *output_stream, scoring_function);
+                  },
+                  *output_format);
+              if (!*output_stream) throw std::runtime_error("Failed while writing output molecule");
+            } catch (...) {
+              if (!writer_exception) writer_exception = std::current_exception();
+            }
+          }
         }
+        output_stream->flush();
+        if (!*output_stream) throw std::runtime_error("Failed while flushing output");
+      } catch (...) {
+        if (!writer_exception) writer_exception = std::current_exception();
       }
-      if (!buf.empty())
-        std::cout << buf;
     });
 
     threadpool pool;
@@ -267,6 +298,7 @@ namespace mudock {
               input_queue,
               output_queue,
               pipeline,
+              protein,
               &in_flight_ligands,
               on_batch_submitted,
               on_batch_completed,
@@ -280,14 +312,12 @@ namespace mudock {
               oneapi::tbb::filter_mode::serial_in_order,
               stream_filter<format>(in, knobs.max_bytes_per_token, end, &stop_requested))
               & oneapi::tbb::make_filter<std::string, void>(
-                  // OpenBabel MOL2 parsing is deliberately serialized; the
-                  // ADTMOL2/native parser remains parallelizable.
-                  format == supported_format::MOL2 ? oneapi::tbb::filter_mode::serial_in_order
-                                                   : oneapi::tbb::filter_mode::parallel,
+                  oneapi::tbb::filter_mode::parallel,
                   parser_filter<format>(input_queue, &skipped_ligands, &stop_requested)));
 
       info("Pipeline done: closing input queue");
       finalize_runtime();
+      if (writer_exception) std::rethrow_exception(writer_exception);
     } catch (...) {
       finalize_runtime();
       throw;

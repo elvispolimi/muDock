@@ -1,6 +1,7 @@
 #include <mudock/chem/mehler_solmajer.hpp>
 #include <mudock/xsimd_implementation/adt_score_xsimd.hpp>
 #include <xsimd/xsimd.hpp>
+#include <cmath>
 
 namespace mudock {
   namespace {
@@ -70,6 +71,8 @@ namespace mudock {
                      const int map_index_x,
                      const int map_index_xy,
                      const int map_index_xyz,
+                     const fp_type inv_spacing,
+                     const fp_type smoothing,
                      fp_type* __restrict__ scores_b) {
     using batch_type = xsimd::batch<fp_type>;
     using batch_int  = xsimd::batch<int>;
@@ -127,7 +130,7 @@ namespace mudock {
 
         const auto inv_spacing_vec             = batch_type(inv_spacing);
         const auto one                         = batch_type(fp_type(1.0));
-        const auto penalty_vec                 = batch_type(ENERGYPENALTY);
+        const auto penalty_vec                 = batch_type(autodock_score::ENERGYPENALTY);
         const auto default_offset              = batch_int(0);
         const auto map_index_plus_one_vec      = batch_int(1);
         const auto map_index_x_vec             = batch_int(map_index_x);
@@ -138,8 +141,10 @@ namespace mudock {
         const auto map_index_x_xy_plus_one_vec = batch_int(map_index_x + map_index_xy + 1);
 
         for (std::size_t index = 0; index < num_atom_loops * simd_size; index += simd_size) {
+          // Include a full final SIMD block when the count is exactly divisible;
+          // using < here made its remainder zero and silently skipped the block.
           const auto remaining =
-              static_cast<int>(index + simd_size) < num_atoms ? simd_size : (num_atoms - index) % simd_size;
+              static_cast<int>(index + simd_size) <= num_atoms ? simd_size : (num_atoms - index) % simd_size;
           const auto remaining_mask =
               xsimd::batch_bool<fp_type>::from_mask(full_bitmask >> (simd_size - remaining));
 
@@ -266,20 +271,20 @@ namespace mudock {
           const auto ms_B_vec                    = batch_type(mehler_solmajer::B);
           const auto ms_rk_vec                   = batch_type(mehler_solmajer::rk);
           const auto ms_lambda_B_vec             = batch_type(mehler_solmajer::lambda_B);
-          const auto elec_scale                  = batch_type(ELECSCALE);
+          const auto elec_scale                  = batch_type(autodock_score::ELECSCALE);
           const auto coeff_estat_vec             = batch_type(autodock_parameters::coeff_estat);
-          const auto nbc2_vec                    = batch_type(nbc2);
+          const auto nbc2_vec                    = batch_type(autodock_internal::NBC2);
           const auto half_fp_vec                 = batch_type(-0.5);
           const auto xA_vec                      = batch_type(12);
-          const auto eintclamp_vec               = batch_type(EINTCLAMP);
-          const auto rmin_elec_square_vec        = batch_type(RMIN_ELEC_SQUARE);
-          const auto qsolpar_vec                 = batch_type(0.01097);
+          const auto eintclamp_vec               = batch_type(autodock_internal::EINTCLAMP);
+          const auto rmin_elec_square_vec        = batch_type(autodock_score::RMIN_ELEC_SQUARE);
+          const auto qsolpar_vec                 = batch_type(fp_type{0.01097F});
           const auto coeff_desolv_vec            = batch_type(autodock_parameters::coeff_desolv);
-          const auto reciprocal_sigma_square_vec = batch_type(1.0) / batch_type(sigma_square);
+          const auto reciprocal_sigma_square_vec = batch_type(1.0) / batch_type(autodock_score::sigma_square);
 
           for (size_t i = 0; i < num_non_bond_loops * simd_size; i += simd_size) {
             const auto remaining =
-                static_cast<int>(i + simd_size) < num_nonbonds ? simd_size : (num_nonbonds - i) % simd_size;
+                static_cast<int>(i + simd_size) <= num_nonbonds ? simd_size : (num_nonbonds - i) % simd_size;
             const auto remaining_mask =
                 xsimd::batch_bool<batch_type::value_type>::from_mask(full_bitmask >> (simd_size - remaining));
 
@@ -337,23 +342,49 @@ namespace mudock {
                 const auto cA = batch_type::load_unaligned(nonbond_cA_l + i);
                 const auto cB = batch_type::load_unaligned(nonbond_cB_l + i);
 
-                const auto log_distance = xsimd::log(distance);
-                const auto rA           = xsimd::exp(batch_type(xA_vec) * log_distance);
-                const auto rB           = xsimd::exp(batch_type(xB_vec) * log_distance);
+                // AD4 takes the minimum potential over this sampled window,
+                // reducing score changes from tiny shifts in atom distance.
+                const auto half_smoothing = batch_type(smoothing / fp_type{2});
+                const auto first = xsimd::to_int(
+                    xsimd::max(batch_type(0), distance - half_smoothing) * batch_type(autodock_internal::A_DIV));
+                const auto last = xsimd::min(
+                    batch_int(autodock_internal::NEINT - 1),
+                    xsimd::to_int((distance + half_smoothing) * batch_type(autodock_internal::A_DIV)));
+                auto sampled_energy = eintclamp_vec;
+                for (int sample_offset = 0;
+                     sample_offset <= static_cast<int>(std::ceil(smoothing * autodock_internal::A_DIV));
+                     ++sample_offset) {
+                  const auto sample_index = first + batch_int(sample_offset);
+                  const auto sample_index_float = xsimd::to_float(sample_index);
+                  const auto last_float         = xsimd::to_float(last);
+                  const auto sample_mask = low_distance_mask & remaining_mask &
+                                           (sample_index_float > batch_type(0)) &
+                                           (sample_index_float <= last_float);
+                  const auto sample_distance =
+                      sample_index_float / batch_type(autodock_internal::A_DIV);
+                  const auto log_sample_distance = xsimd::log(sample_distance);
+                  const auto rA = xsimd::exp(batch_type(xA_vec) * log_sample_distance);
+                  const auto rB = xsimd::exp(batch_type(xB_vec) * log_sample_distance);
+                  const auto candidate = xsimd::min(eintclamp_vec, cA / rA - cB / rB);
+                  sampled_energy = xsimd::select(sample_mask,
+                                                 xsimd::min(sampled_energy, candidate),
+                                                 sampled_energy);
+                }
+                e_vdW_Hb = xsimd::select(xab_cond, sampled_energy, batch_type(0.0));
 
-                e_vdW_Hb = xsimd::min(eintclamp_vec, cA / rA - cB / rB);
-
-                // Apply xab_cond mask
-                e_vdW_Hb = xsimd::select(xab_cond, e_vdW_Hb, batch_type(0.0));
               }
             }
 
-            // Accumulate all lanes
-            emap_total_eintcal += xsimd::reduce_add(xsimd::select(remaining_mask, e_vdW_Hb, batch_type{0}));
+            // The clamp value remains for lanes with no smoothing samples, so
+            // accumulate only in-range pairs that are inside this SIMD tail.
+            emap_total_eintcal +=
+                xsimd::reduce_add(
+                    xsimd::select(low_distance_mask & remaining_mask, e_vdW_Hb, batch_type{0}));
           }
         }
 
-        const fp_type tors_free_energy = num_rotamers * autodock_parameters::coeff_tors;
+        const fp_type tors_free_energy =
+            static_cast<fp_type>(num_rotamers) * autodock_parameters::coeff_tors;
         const fp_type total_trilinear  = emap_total_trilinear + elect_total_trilinear + dmap_total_trilinear;
         const fp_type total_eintcal    = emap_total_eintcal + elect_total_eintcal + dmap_total_eintcal;
 
@@ -390,6 +421,8 @@ namespace mudock {
                                       map_index_x,
                                       map_index_xy,
                                       map_index_xyz,
+                                      inv_spacing,
+                                      smoothing,
                                       scores_b);
   }
 } // namespace mudock
