@@ -10,6 +10,7 @@
 #include <mudock/batch.hpp>
 #include <mudock/chem/autodock_grid_types.hpp>
 #include <mudock/chem/autodock_grid.hpp>
+#include <mudock/format/autogrid.hpp>
 #include <mudock/chem/autodock_ligand.hpp>
 #include <mudock/compute/stages/kernels/adt_score_kernel.hpp>
 #include <mudock/data_formats/adt_score_soa.hpp>
@@ -29,6 +30,15 @@
 namespace mudock {
 
 #if !defined(__CUDACC__) && !defined(__HIPCC__)
+  inline std::shared_ptr<autodock_grid> load_adt_grid(
+      const std::shared_ptr<const dynamic_molecule>& protein) {
+    if (!protein) throw std::invalid_argument("ADT scoring requires a protein context");
+    const auto& dpf = protein->properties.get(property_type::DPF_PATH);
+    if (dpf == "N/A")
+      throw std::invalid_argument("ADT scoring requires the protein DPF_PATH property");
+    return std::make_shared<autodock_grid>(load_autogrid_maps(dpf));
+  }
+
   template<typename queue_type>
   struct adt_score_grid_data {
     using buffer_type = soa_buffer<ProteinData<>, queue_type>;
@@ -95,19 +105,22 @@ namespace mudock {
   template<typename buffer_type, bool LoadCommonData = true>
   struct adt_score_stage: public scoring<buffer_type, LoadCommonData> {
     using queue_type = typename buffer_type::queue_t;
+    using grid_storage_type = mudock::autodock_grid;
     static constexpr const char stage_name[] = "ADT";
 
     adt_score_stage(std::shared_ptr<buffer_type> _data,
-                    const autodock_grid& grid,
+                    std::shared_ptr<const dynamic_molecule> protein,
                     ligand_placement _placement = {})
         : scoring<buffer_type, LoadCommonData>(_data),
+          autodock_grid(load_adt_grid(protein)),
           grid_data(adt_score_grid_data<queue_type>::get_shared(
               _data->get_queue(),
               _data->configuration,
-              grid)),
-          grid(grid),
-          placement_center(grid.get_center()),
+              *autodock_grid)),
+          placement_center(autodock_grid->get_center()),
           placement(_placement) {}
+
+    [[nodiscard]] point3D get_grid_center() const { return placement_center; }
 
     void prepare(batch<static_molecule> &batch) {
       batch_ligands                = batch.num_ligands;
@@ -142,7 +155,7 @@ namespace mudock {
 
         for (int atom_index = 0; atom_index < ligand.num_atoms(); ++atom_index) {
           const auto type = static_cast<autodock_grid_type>(adt_ligand.atom_map_index()[atom_index]);
-          if (!grid.has_map(type))
+          if (!autodock_grid->has_map(type))
             throw std::invalid_argument("AutoGrid input has no map for ligand atom type " +
                                         std::string(get_description(type).name));
         }
@@ -238,8 +251,8 @@ namespace mudock {
                                           dimensions.size_x(),
                                           dimensions.size_xy(),
                                           dimensions.size_xyz(),
-                                          grid.get_inv_resolution(),
-                                          grid.get_smoothing(),
+                                          autodock_grid->get_inv_resolution(),
+                                          autodock_grid->get_smoothing(),
                                           scores.scores().data(),
                                           this->data->get_queue());
       kernel();
@@ -272,8 +285,8 @@ namespace mudock {
     int batch_ligands;
     int batch_atoms;
 
+    std::shared_ptr<grid_storage_type> autodock_grid;
     std::shared_ptr<adt_score_grid_data<queue_type>> grid_data;
-    const autodock_grid& grid;
     point3D placement_center;
     ligand_placement placement;
 

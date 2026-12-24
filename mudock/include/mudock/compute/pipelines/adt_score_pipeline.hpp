@@ -9,6 +9,7 @@
 #include <mudock/compute/stages/adt_score.hpp>
 #include <mudock/data_formats/genetic_soa.hpp>
 #include <mudock/data_formats/soa_buffer.hpp>
+#include <mudock/molecule.hpp>
 #include <utility>
 
 namespace mudock {
@@ -39,24 +40,22 @@ namespace mudock {
 
   template<typename scoring_t>
   struct scoring_pipeline: pipeline {
-    using pipeline::pipeline;
     using pipeline_data_layouts = scoring_pipeline_data<scoring_t>;
 
-    scoring_pipeline(std::shared_ptr<autodock_grid> grid_ptr,
-                     ligand_placement placement_config = {})
-        : pipeline(std::move(grid_ptr), placement_config) {}
+    explicit scoring_pipeline(ligand_placement placement_config = {}) : pipeline(placement_config) {}
 
     template<typename queue_type>
     auto get_pipeline(const knobs& conf,
                       const int id,
                       const device_type dev_type,
+                      std::shared_ptr<const dynamic_molecule> protein,
                       const std::size_t capacity_bytes = 1000000000) {
       using buffer_type = soa_buffer<pipeline_data_layouts, queue_type>;
       using scoring_stage = typename scoring_t::template stage<buffer_type>;
       return scoring_stage(std::make_shared<buffer_type>(std::make_shared<queue_type>(id, dev_type),
                                                          conf,
                                                          capacity_bytes),
-                           *grid,
+                           protein,
                            placement);
     }
 

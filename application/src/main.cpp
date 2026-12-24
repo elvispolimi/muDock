@@ -1,10 +1,12 @@
 #include "command_line_args.hpp"
+#include "application_utils.hpp"
 
 #include <cstdlib>
 #include <fstream>
 #include <limits>
 #include <memory>
 #include <mudock/compute/pipelines/pipeline_selector.hpp>
+#include <mudock/format/reader.hpp>
 #include <mudock/format/supported_format.hpp>
 #include <mudock/molecule.hpp>
 #include <mudock/mpi_implementation/byte_range.hpp>
@@ -22,12 +24,15 @@ namespace {
   int run_selected_pipeline(std::istream& in,
                             const mudock::supported_format format,
                             const command_line_arguments& args,
-                            std::shared_ptr<mudock::autodock_grid> grid,
                             const mudock::ligand_placement placement,
                             const std::uint64_t range_end,
                             const std::optional<mudock::supported_format> output_format,
-                            std::ostream& output_stream) {
-    mudock::info("Pipeline selection: search=", to_string(args.search), ", score=", to_string(args.scoring));
+                            std::ostream& output_stream,
+                            std::shared_ptr<const mudock::dynamic_molecule> protein) {
+    if (args.search == mudock::search_algorithm::NONE && args.scoring == mudock::scoring_function::NONE)
+      mudock::info("Pipeline selection: conversion");
+    else
+      mudock::info("Pipeline selection: search=", to_string(args.search), ", score=", to_string(args.scoring));
     mudock::info("Ligand placement: ", mudock::to_string(placement.mode));
     if (args.knobs.max_translation_half_width) {
       mudock::info("Maximum genetic translation box half-width: ",
@@ -48,6 +53,7 @@ namespace {
                                                                                    args.device_confs,
                                                                                    args.knobs,
                                                                                    pipe,
+                                                                                   protein,
                                                                                    range_end,
                                                                                    args.time_limit_sec,
                                                                                    args.observer,
@@ -57,11 +63,13 @@ namespace {
                                                                                    args.batch_trace,
                                                                                    output_format,
                                                                                    &output_stream,
-                                                                                   mudock::to_string(args.scoring));
+                                                                                   args.scoring == mudock::scoring_function::NONE
+                                                                                       ? std::string_view{}
+                                                                                       : mudock::to_string(args.scoring));
                                        },
                                        format);
                                  };
-                                 pipeline_t pipe{grid, placement};
+                                 pipeline_t pipe{placement};
                                  run(pipe);
                                });
 
@@ -70,9 +78,15 @@ namespace {
 } // namespace
 
 int main(int argc, char** argv) {
-  const auto args                         = parse_command_line_arguments(argc, argv);
-  const auto in_format                    = validate_scoring_inputs(args);
-  const auto output_format                = validate_output_format(args);
+  auto args = parse_command_line_arguments(argc, argv);
+  const auto run_options = validate_application_run(args);
+  if (!run_options) {
+    mudock::info("Pipeline selection: no search or scoring algorithm selected; no output requested");
+    return EXIT_SUCCESS;
+  }
+  const auto no_algorithms = run_options->no_algorithms;
+  const auto in_format = run_options->input_format;
+  const auto output_format = run_options->output_format;
   std::optional<mudock::byte_range> range = std::nullopt;
   std::optional<int> rank                 = std::nullopt;
 
@@ -111,6 +125,8 @@ int main(int argc, char** argv) {
   mudock::info("rank ", *rank, ": [", range->begin, ", ", range->end, "]\n");
 #endif
 
+  auto protein = prepare_protein_context(args);
+
   std::ofstream output_file;
   std::ostream* output_stream = &std::cout;
   if (args.output_path) {
@@ -121,12 +137,8 @@ int main(int argc, char** argv) {
 
   MUDOCK_MARKER_INIT;
 
-  std::shared_ptr<mudock::autodock_grid> grid;
-  mudock::info("Reading AutoGrid maps referenced by ", args.dpf_path->string(), " ...");
-  grid = std::make_shared<mudock::autodock_grid>(mudock::load_autogrid_maps(*args.dpf_path));
-
   mudock::ligand_placement placement{args.placement_mode, args.placement_point};
-  if (args.placement_mode == mudock::ligand_placement_mode::probe) {
+  if (!no_algorithms && args.placement_mode == mudock::ligand_placement_mode::probe) {
     const auto probe = mudock::parser<mudock::dynamic_molecule>(args.probe_path);
     if (probe.num_atoms() == 0) throw std::runtime_error("Probe molecule contains no atoms");
     placement.target = mudock::compute_centroid(probe.get_x(), probe.get_y(), probe.get_z());
@@ -171,11 +183,11 @@ int main(int argc, char** argv) {
   const int status = run_selected_pipeline(in,
                                            in_format,
                                            args,
-                                           std::move(grid),
                                            placement,
-                                           effective_range.end,
-                                           output_format,
-                                           *output_stream);
+                                 effective_range.end,
+                                 output_format,
+                                 *output_stream,
+                                 protein);
   MUDOCK_MARKER_CLOSE;
   if (status == EXIT_SUCCESS) {
     mudock::info("All Done!");

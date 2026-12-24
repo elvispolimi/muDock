@@ -13,6 +13,7 @@ static constexpr auto use_cpu_conf = std::string_view{"CPP:CPU:0"};
 
 struct command_line_arguments {
   std::filesystem::path protein_path    = std::filesystem::path{"protein.pdb"};
+  bool protein_path_supplied = false;
   std::optional<std::filesystem::path> dpf_path;
   std::optional<std::filesystem::path> output_path;
   std::filesystem::path ligand_path     = std::filesystem::path{"ligand.mol2"};
@@ -25,7 +26,7 @@ struct command_line_arguments {
   bool measure_force_exit = false;
   bool batch_trace = false;
   mudock::search_algorithm search       = mudock::search_algorithm::NONE;
-  mudock::scoring_function scoring      = mudock::scoring_function::ADT;
+  mudock::scoring_function scoring      = mudock::scoring_function::NONE;
   mudock::ligand_placement_mode placement_mode = mudock::ligand_placement_mode::center_bbox;
   std::optional<mudock::point3D> placement_point;
   mudock::knobs knobs;

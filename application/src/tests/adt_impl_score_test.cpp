@@ -49,13 +49,14 @@ int main(int argc, char* argv[]) {
 
   po::notify(vm);
 
-  auto grid = std::make_shared<mudock::autodock_grid>(load_autogrid_map_dpf(dpf_path));
+  auto protein = std::make_shared<mudock::dynamic_molecule>();
+  protein->properties.assign(mudock::property_type::DPF_PATH, dpf_path.string());
 
   mudock::info("Reading and parsing ligand ", ligand_path, " ...");
   auto ligand =
       std::make_shared<mudock::static_molecule>(mudock::parser<mudock::static_molecule>(ligand_path));
 
-  mudock::scoring_pipeline<mudock::adt_score> pipe{grid};
+  mudock::scoring_pipeline<mudock::adt_score> pipe;
 
   mudock::info("Generating score reference ...");
   auto output_queue = std::make_shared<mudock::safe_queue<mudock::static_molecule>>();
@@ -65,7 +66,7 @@ int main(int argc, char* argv[]) {
   input_queue->send_terminate_signal(); // signal that no more ligand will be enqueued in the input queue
   {
     auto threadpool = mudock::threadpool();
-    mudock::manager({std::string{use_cpu_conf}}, threadpool, knobs, input_queue, output_queue, pipe);
+    mudock::manager({std::string{use_cpu_conf}}, threadpool, knobs, input_queue, output_queue, pipe, protein);
   }
   output_queue->send_terminate_signal(); // signal that no more ligand will be enqueued in the output queue
   auto ligand_out = output_queue->dequeue();
@@ -82,7 +83,7 @@ int main(int argc, char* argv[]) {
     input_queue->send_terminate_signal(); // signal that no more ligand will be enqueued in the input queue
     {
       auto threadpool = mudock::threadpool();
-      mudock::manager({std::string{conf}}, threadpool, knobs, input_queue, output_queue, pipe);
+      mudock::manager({std::string{conf}}, threadpool, knobs, input_queue, output_queue, pipe, protein);
     }
     output_queue->send_terminate_signal(); // signal that no more ligand will be enqueued in the output queue
     ligand_out = output_queue->dequeue();

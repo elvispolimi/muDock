@@ -12,6 +12,7 @@
 #include <mudock/cpp_implementation/chromosome.hpp>
 #include <mudock/data_formats/genetic_soa.hpp>
 #include <mudock/data_formats/soa_buffer.hpp>
+#include <mudock/molecule.hpp>
 #include <utility>
 
 namespace mudock {
@@ -48,28 +49,28 @@ namespace mudock {
 
   template<typename scoring_t, typename geometry_t>
   struct genetic_scoring_pipeline: pipeline {
-    using pipeline::pipeline;
     using pipeline_data_layouts = genetic_pipeline_data<geometry_t, scoring_t>;
 
-    genetic_scoring_pipeline(std::shared_ptr<autodock_grid> grid_ptr,
-                             ligand_placement placement_config = {})
-        : pipeline(std::move(grid_ptr), placement_config) {}
+    explicit genetic_scoring_pipeline(ligand_placement placement_config = {})
+        : pipeline(placement_config) {}
 
     template<typename queue_type>
     auto get_pipeline(const knobs& conf,
                       const int id,
                       const device_type dev_type,
+                      std::shared_ptr<const dynamic_molecule> protein,
                       const std::size_t capacity_bytes = 1000000000) {
       using buffer_type = soa_buffer<pipeline_data_layouts, queue_type>;
       using genetic_stage = genetic<queue_type, scoring_t, geometry_t, buffer_type>;
       using scoring_stage = typename scoring_t::template stage<buffer_type, false>;
       auto data = std::make_shared<buffer_type>(
           std::make_shared<queue_type>(id, dev_type), conf, capacity_bytes);
+      auto scoring = scoring_stage(data,
+                                   protein,
+                                   ligand_placement{ligand_placement_mode::preserve, std::nullopt});
       return genetic_stage(data,
-                           grid->get_center(),
-                           scoring_stage(data,
-                                         *grid,
-                                         ligand_placement{ligand_placement_mode::preserve, std::nullopt}),
+                           scoring.get_grid_center(),
+                           std::move(scoring),
                            placement);
     }
 

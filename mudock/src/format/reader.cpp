@@ -174,7 +174,9 @@ namespace mudock {
       mol.resize(static_cast<int>(atoms.size()), static_cast<int>(bonds.size()));
       for (std::size_t i = 0; i < atoms.size(); ++i) {
         const auto& atom = atoms[i];
+        const auto* rd_atom = rdkit_mol->getAtomWithIdx(static_cast<unsigned int>(i));
         mol.elements(static_cast<int>(i)) = parse_element_symbol(pdbqt_element(atom.type));
+        mol.is_aromatic(static_cast<int>(i)) = rd_atom->getIsAromatic();
         mol.x(static_cast<int>(i)) = atom.x;
         mol.y(static_cast<int>(i)) = atom.y;
         mol.z(static_cast<int>(i)) = atom.z;

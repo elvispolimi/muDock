@@ -5,10 +5,12 @@
 # headers
 set(header_path "${CMAKE_CURRENT_SOURCE_DIR}/src")
 list(APPEND header_files "${header_path}/command_line_args.hpp")
+list(APPEND header_files "${header_path}/application_utils.hpp")
 
 # sources
 set(source_path "${CMAKE_CURRENT_SOURCE_DIR}/src")
 list(APPEND source_files "${header_path}/command_line_args.cpp"
+                         "${header_path}/application_utils.cpp"
                          "${source_path}/main.cpp")
 
 # ##############################################################################

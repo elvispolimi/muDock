@@ -84,7 +84,7 @@ command_line_arguments parse_command_line_arguments(const int argc, char* argv[]
                                       "Search algorithm to apply: none|genetic");
   arguments_description.add_options()("score",
                                       po::value(&score_name)->default_value(score_name),
-                                      "Scoring function to apply: adt");
+                                      "Scoring function to apply: none|adt");
   // define the knobs command line arguments
   po::options_description knobs_description("Virtual Screening Knobs");
   knobs_description.add_options()(
@@ -128,21 +128,22 @@ command_line_arguments parse_command_line_arguments(const int argc, char* argv[]
 
   // handle the help message
   if (vm.count("help") > 0) {
-      std::cout << "This application reads ligands from --ligand/-l and prints one score per output line,"
-              << " or scored molecules when --output is provided (" << mudock::supported_output_extensions()
-              << ")."
+    std::cout << "This application reads ligands from --ligand/-l. When no search or scoring algorithm is"
+              << " selected, --output converts the input to the requested format ("
+              << mudock::supported_output_extensions() << "). Otherwise it runs the selected pipeline and"
+              << " writes processed molecules when --output is provided."
               << std::endl;
     std::cout << std::endl;
     std::cout << "USAGE: " << argv[0] << " --dpf maps.dpf --ligand|-l " << args.ligand_path << " --use " << use_cpu_conf
-              << " [--search none|genetic] [--score adt] [MORE_CONFIGS...] [KNOBS] " << std::endl;
+              << " [--search ALGORITHM] [--score SCORER] [MORE_CONFIGS...] [KNOBS] " << std::endl;
     std::cout << std::endl;
     std::cout << arguments_description << std::endl;
     std::cout << std::endl;
     std::cout << knobs_description << std::endl;
     std::cout << std::endl;
     std::cout << "Pipeline selection:" << std::endl
-              << "  --search none --score adt      adt scoring only (uses AutoGrid maps from --dpf)" << std::endl
-              << "  --search genetic --score adt   genetic + adt" << std::endl;
+              << "  Leave search and scoring unset to convert input to the --output format." << std::endl
+              << "  Select a search and/or scoring algorithm to run the corresponding pipeline." << std::endl;
     std::cout << std::endl;
     std::cout << "The use flag accepts one or more configurations that describe which implementation"
               << std::endl
@@ -163,6 +164,7 @@ command_line_arguments parse_command_line_arguments(const int argc, char* argv[]
 
   // make sure that the arguments make sense before returning them
   po::notify(vm);
+  args.protein_path_supplied = vm.count("protein") > 0;
   if (vm.count("dpf")) args.dpf_path = vm["dpf"].as<std::filesystem::path>();
   if (vm.count("output")) args.output_path = vm["output"].as<std::filesystem::path>();
   if (vm.count("seed")) {
