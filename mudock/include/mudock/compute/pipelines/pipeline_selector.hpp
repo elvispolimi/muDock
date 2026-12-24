@@ -18,6 +18,34 @@ namespace mudock {
   // and initialize the chromosomes used by the geometric stage.
 
   template<>
+  struct pipeline_selector<search_algorithm::NONE, scoring_function::NONE> {
+    struct identity_pipeline: mudock::pipeline {
+      explicit identity_pipeline(ligand_placement placement = {}): pipeline(placement) {}
+
+      struct stage {
+        void prepare(batch<static_molecule>&) {}
+        void operator()() {}
+        void teardown(batch<static_molecule>&) {}
+      };
+
+      template<typename queue_type>
+      auto get_pipeline(const knobs&,
+                        int,
+                        device_type,
+                        std::shared_ptr<const dynamic_molecule>,
+                        std::size_t = 1000000000) {
+        return stage{};
+      }
+
+      template<typename queue_type>
+      static int get_batch_size(int, const knobs&, std::size_t = 1000000000) {
+        return 1;
+      }
+    };
+    using type = identity_pipeline;
+  };
+
+  template<>
   struct pipeline_selector<search_algorithm::NONE, scoring_function::ADT> {
     using type = mudock::adt_score_pipeline;
   };
@@ -34,6 +62,12 @@ namespace mudock {
   // policy with a narrower set.
   template<scoring_function scoring>
   struct scoring_function_traits {
+    static constexpr bool requires_dpf = false;
+    static constexpr bool supports(supported_format) { return true; }
+  };
+
+  template<>
+  struct scoring_function_traits<scoring_function::NONE> {
     static constexpr bool requires_dpf = false;
     static constexpr bool supports(supported_format) { return true; }
   };
@@ -78,10 +112,15 @@ namespace mudock {
               [&](const auto scoring_index) {
                 constexpr auto selected_scoring =
                     static_cast<scoring_function>(decltype(scoring_index)::value);
-                if (!scoring_function_supports_format(selected_scoring, format))
-                  throw std::runtime_error("File format not supported by the selected scoring function");
-                using pipeline_t = pipeline_selector_t<selected_search, selected_scoring>;
-                callback.template operator()<pipeline_t>(selected_search, selected_scoring);
+                if constexpr (selected_search != search_algorithm::NONE &&
+                              selected_scoring == scoring_function::NONE) {
+                  throw std::runtime_error("A scoring function is required when a search algorithm is selected");
+                } else {
+                  if (!scoring_function_supports_format(selected_scoring, format))
+                    throw std::runtime_error("File format not supported by the selected scoring function");
+                  using pipeline_t = pipeline_selector_t<selected_search, selected_scoring>;
+                  callback.template operator()<pipeline_t>(selected_search, selected_scoring);
+                }
               },
               static_cast<int>(scoring));
         },

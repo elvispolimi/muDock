@@ -18,7 +18,8 @@
 int main(int argc, char* argv[]) {
   const auto args = parse_command_line_arguments(argc, argv);
   const auto in_format = validate_scoring_inputs(args);
-  auto grid = std::make_shared<mudock::autodock_grid>(mudock::load_autogrid_maps(*args.dpf_path));
+  auto protein = std::make_shared<mudock::dynamic_molecule>();
+  protein->properties.assign(mudock::property_type::DPF_PATH, args.dpf_path->string());
 
   mudock::info("Reading ligand ", args.ligand_path, " ...");
   auto input_queue     = std::make_shared<mudock::safe_queue<mudock::static_molecule>>();
@@ -55,7 +56,7 @@ int main(int argc, char* argv[]) {
   mudock::info("Running score-only benchmark ...");
   mudock::info("Scores per ligand (population): ", args.knobs.population_number);
 
-  mudock::scoring_pipeline<mudock::adt_score> pipe{grid};
+  mudock::scoring_pipeline<mudock::adt_score> pipe;
   auto output_queue = std::make_shared<mudock::safe_queue<mudock::static_molecule>>();
   output_queue->initialize(input_queue->size());
 
@@ -115,7 +116,14 @@ int main(int argc, char* argv[]) {
 
     {
       auto threadpool = mudock::threadpool();
-      mudock::manager(args.device_confs, threadpool, args.knobs, input_queue, output_queue, pipe, &in_flight_ligands);
+      mudock::manager(args.device_confs,
+                      threadpool,
+                      args.knobs,
+                      input_queue,
+                      output_queue,
+                      pipe,
+                      protein,
+                      &in_flight_ligands);
     } // threadpool destructor waits for workers; computation is complete here
 
     output_queue->send_terminate_signal(); // signal that no more ligand will be enqueued in the output queue
