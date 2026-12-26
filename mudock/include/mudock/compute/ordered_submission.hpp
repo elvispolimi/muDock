@@ -16,7 +16,6 @@ namespace mudock {
                                                  const typename Backend::event_type* previous,
                                                  typename Backend::event_type event,
                                                  Launch&& launch) {
-    typename Backend::event_type;
     { Backend::retain_lock_storage } -> std::convertible_to<bool>;
     { Backend::create_event(0) } -> std::same_as<typename Backend::event_type>;
     { Backend::destroy_event(event) } -> std::same_as<void>;
