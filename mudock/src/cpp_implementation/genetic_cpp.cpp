@@ -84,7 +84,7 @@ namespace mudock {
                        const int population_number,
                        const int seed,
                        const fp_type max_translation_half_width,
-                       chromosome* population,
+                       chromosome* __restrict__ population,
                        int* __restrict__ num_rotamers_b,
                        fp_type* __restrict__ scores_b) {
     std::uniform_real_distribution<fp_type> dist{fp_type{0.0}, fp_type{1.0}};
@@ -112,8 +112,8 @@ namespace mudock {
                     const int tournament_length,
                     const fp_type mutation_prob,
                     const fp_type max_translation_half_width,
-                    chromosome* population,
-                    chromosome* next_population,
+                    chromosome* __restrict__ population,
+                    chromosome* __restrict__ next_population,
                     int* __restrict__ num_rotamers_b,
                     fp_type* __restrict__ scores_b) {
     for (int ligand_index{0}; ligand_index < batch_ligands; ++ligand_index) {
@@ -164,7 +164,7 @@ namespace mudock {
 
   void finalize_impl(const int batch_ligands,
                      const int population_number,
-                     chromosome* population,
+                     chromosome* __restrict__ population,
                      int* __restrict__ num_rotamers_b,
                      fp_type* __restrict__ scores_b,
                      fp_type* __restrict__ best_scores_b,
