@@ -5,9 +5,9 @@
 namespace mudock {
 #pragma omp declare target
   namespace {
-    void translate(fp_type* x,
-                   fp_type* y,
-                   fp_type* z,
+    void translate(fp_type* __restrict__ x,
+                   fp_type* __restrict__ y,
+                   fp_type* __restrict__ z,
                    const int count,
                    const fp_type dx,
                    const fp_type dy,
@@ -19,10 +19,10 @@ namespace mudock {
       }
     }
 
-    void rotate_fragment(fp_type* x,
-                         fp_type* y,
-                         fp_type* z,
-                         const int* mask,
+    void rotate_fragment(fp_type* __restrict__ x,
+                         fp_type* __restrict__ y,
+                         fp_type* __restrict__ z,
+                         const int* __restrict__ mask,
                          const int start,
                          const int stop,
                          const fp_type angle,
@@ -63,9 +63,9 @@ namespace mudock {
       }
     }
 
-    void rotate_molecule(fp_type* x,
-                         fp_type* y,
-                         fp_type* z,
+    void rotate_molecule(fp_type* __restrict__ x,
+                         fp_type* __restrict__ y,
+                         fp_type* __restrict__ z,
                          const int count,
                          const fp_type ax,
                          const fp_type ay,
@@ -103,20 +103,20 @@ namespace mudock {
                             const int batch_ligands,
                             const int batch_atoms,
                             const int chromosomes_per_ligand,
-                            const chromosome* chromosomes,
-                            const int* num_atoms,
-                            const int* num_rotamers,
-                            const fp_type* original_x,
-                            const fp_type* original_y,
-                            const fp_type* original_z,
-                            fp_type* output_x,
-                            fp_type* output_y,
-                            fp_type* output_z,
-                            const int* fragments,
-                            const int* fragment_offsets,
-                            const int* fragment_index_offsets,
-                            const int* fragment_starts,
-                            const int* fragment_stops) {
+                            const chromosome* __restrict__ chromosomes,
+                            const int* __restrict__ num_atoms,
+                            const int* __restrict__ num_rotamers,
+                            const fp_type* __restrict__ original_x,
+                            const fp_type* __restrict__ original_y,
+                            const fp_type* __restrict__ original_z,
+                            fp_type* __restrict__ output_x,
+                            fp_type* __restrict__ output_y,
+                            fp_type* __restrict__ output_z,
+                            const int* __restrict__ fragments,
+                            const int* __restrict__ fragment_offsets,
+                            const int* __restrict__ fragment_index_offsets,
+                            const int* __restrict__ fragment_starts,
+                            const int* __restrict__ fragment_stops) {
       const int jobs = batch_ligands * chromosomes_per_ligand;
 #pragma omp target teams distribute parallel for device(device_id) is_device_ptr(chromosomes,                \
                                                                                      num_atoms,              \
@@ -138,15 +138,15 @@ namespace mudock {
         const int count            = num_atoms[ligand];
         const int atom_base        = ligand * batch_atoms;
         const int coordinate_base  = (ligand * chromosomes_per_ligand + chromosome_index) * batch_atoms;
-        fp_type* x                 = output_x + coordinate_base;
-        fp_type* y                 = output_y + coordinate_base;
-        fp_type* z                 = output_z + coordinate_base;
+        fp_type* __restrict__ x = output_x + coordinate_base;
+        fp_type* __restrict__ y = output_y + coordinate_base;
+        fp_type* __restrict__ z = output_z + coordinate_base;
         for (int atom = 0; atom < count; ++atom) {
           x[atom] = original_x[atom_base + atom];
           y[atom] = original_y[atom_base + atom];
           z[atom] = original_z[atom_base + atom];
         }
-        const chromosome& genes = chromosomes[ligand * chromosomes_per_ligand + chromosome_index];
+        const chromosome* __restrict__ genes = chromosomes + ligand * chromosomes_per_ligand + chromosome_index;
         fp_type ref_x{0}, ref_y{0}, ref_z{0};
         for (int i = 0; i < count; ++i) {
           ref_x += x[i];
@@ -166,7 +166,7 @@ namespace mudock {
                           fragments + fragment_offset + rotamer * count,
                           fragment_starts[index_offset + rotamer],
                           fragment_stops[index_offset + rotamer],
-                          genes[6 + rotamer],
+                          (*genes)[6 + rotamer],
                           count);
         fp_type transformed_x{0}, transformed_y{0}, transformed_z{0};
         for (int i = 0; i < count; ++i) {
