@@ -170,4 +170,22 @@ namespace mudock {
   }
 
   autodock_ff parse_autodock_type(const std::string_view symbol);
+
+  inline element element_from_autodock_type(const autodock_ff type) {
+    switch (type) {
+      case autodock_ff::A:
+      case autodock_ff::C: return element::C;
+      case autodock_ff::N:
+      case autodock_ff::NA:
+      case autodock_ff::NS: return element::N;
+      case autodock_ff::OA:
+      case autodock_ff::OS: return element::O;
+      case autodock_ff::S:
+      case autodock_ff::SA: return element::S;
+      case autodock_ff::H:
+      case autodock_ff::HD:
+      case autodock_ff::HS: return element::H;
+      default: return parse_element_symbol(get_description(type).name);
+    }
+  }
 } // namespace mudock

@@ -5,8 +5,8 @@
 
 namespace mudock {
   struct autodock_ligand: public autodock_static_layer {
-    explicit autodock_ligand(static_molecule& _molecule)
-        : autodock_static_layer(_molecule) {
+    explicit autodock_ligand(static_molecule& _molecule, const autodock_payload& payload)
+        : autodock_static_layer(_molecule, payload) {
       prepare_ligand_scoring_data();
     };
     [[nodiscard]] inline auto non_bond_size() const { return non_bond_list_a1.size(); }
@@ -37,7 +37,7 @@ namespace mudock {
       build_non_bond_list();
       precompute_vdw_hbond_parameters();
       for (int i = 0; i < (*this).num_atoms(); i++)
-        map_index_per_atom[i] = autodock_grid_from_ff(get_base_molecule().autodock_type(i));
+        map_index_per_atom[i] = autodock_grid_from_ff(autodock_type(i));
     };
 
     void nonbonds(md_container<std::vector<uint_fast8_t>, 2>& nbmatrix,

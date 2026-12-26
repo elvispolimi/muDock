@@ -22,6 +22,8 @@ namespace mudock {
     struct identity_pipeline: mudock::pipeline {
       explicit identity_pipeline(ligand_placement placement = {}): pipeline(placement) {}
 
+      static void register_ligand_payloads(ligand_payload_registry&) {}
+
       struct stage {
         void prepare(batch<static_molecule>&) {}
         void operator()() {}

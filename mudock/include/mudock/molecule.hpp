@@ -3,9 +3,7 @@
 #include <algorithm>
 #include <cassert>
 #include <concepts>
-#include <mudock/chem/autodock_types.hpp>
 #include <mudock/chem/elements.hpp>
-#include <mudock/chem/grid_const.hpp>
 #include <mudock/chem/residue_types.hpp>
 #include <mudock/chem/sybyl_atom_types.hpp>
 #include <mudock/grid/point3D.hpp>
@@ -15,7 +13,11 @@
 #include <mudock/molecule/graph.hpp>
 #include <mudock/molecule/properties.hpp>
 #include <mudock/molecule/property_table.hpp>
+#include <mudock/molecule/payloads.hpp>
 #include <mudock/type_alias.hpp>
+#include <memory>
+#include <stdexcept>
+#include <utility>
 #include <span>
 
 namespace mudock {
@@ -44,21 +46,15 @@ namespace mudock {
     // the intra-molecular connections
     bonds_array_type<bond> bond_descriptions;
     int bonds_size = int{0};
-    // AutoDock's TORSDOF is a scoring input and is not always identical to the
-    // number of rotatable bonds represented in the kinematic tree.
-    int autodock_torsdof = -1;
-    bool has_prepared_autodock_types = false;
-
     atoms_array_type<std::string> atom_names;
     atoms_array_type<sybyl_atom_type> atom_sybyl_types;
     atoms_array_type<int> residue_ids;
     atoms_array_type<std::string> residue_names;
     atoms_array_type<residue_type> atom_residue_types;
 
-    atoms_array_type<autodock_ff> atom_autodock_type;
     atoms_array_type<int> atom_is_aromatic;
     atoms_array_type<fp_type> atom_charge;
-    atoms_array_type<int> atom_num_hbond;
+    std::shared_ptr<molecule_payloads> payloads;
 
   public:
     // functions to manage the geometry of a molecule
@@ -71,14 +67,6 @@ namespace mudock {
         return b.can_rotate;
       });
     }
-    [[nodiscard]] constexpr int torsdof() const {
-      return autodock_torsdof >= 0 ? autodock_torsdof : static_cast<int>(num_rotamers());
-    }
-    constexpr void set_torsdof(const int value) { autodock_torsdof = value; }
-    [[nodiscard]] constexpr bool has_prepared_types() const { return has_prepared_autodock_types; }
-    constexpr void set_prepared_types(const bool value) { has_prepared_autodock_types = value; }
-
-    // void prepare() {};
 
     // a container that we can use to store key-value properties, e.g. its name
     property_map properties;
@@ -92,54 +80,62 @@ namespace mudock {
     [[nodiscard]] inline const auto& bonds(int index) const { return bond_descriptions[index]; }
 
     // utility functions to get the span of the whole molecule (read + write)
-    [[nodiscard]] inline auto get_autodock_type() { return make_span(atom_autodock_type, atoms_size); }
     [[nodiscard]] inline auto get_elements() { return make_span(atom_elements, atoms_size); }
     [[nodiscard]] inline auto get_x() { return make_span(x_coordinates, atoms_size); }
     [[nodiscard]] inline auto get_y() { return make_span(y_coordinates, atoms_size); }
     [[nodiscard]] inline auto get_z() { return make_span(z_coordinates, atoms_size); }
-    [[nodiscard]] inline auto get_autodock_type() const { return make_span(atom_autodock_type, atoms_size); }
     [[nodiscard]] inline auto get_is_aromatic() const { return make_span(atom_is_aromatic, atoms_size); }
     [[nodiscard]] inline auto get_charge() const { return make_span(atom_charge, atoms_size); }
-    [[nodiscard]] inline auto get_num_hbond() const { return make_span(atom_num_hbond, atoms_size); }
 
     // utility functions to get the span of the whole molecule (read only)
     [[nodiscard]] inline auto get_elements() const { return make_span(atom_elements, atoms_size); }
-    // [[nodiscard]] inline auto get_autodock_type() const { return make_span(atom_autodock_type, atoms_size); }
     [[nodiscard]] inline auto get_x() const { return make_span(x_coordinates, atoms_size); }
     [[nodiscard]] inline auto get_y() const { return make_span(y_coordinates, atoms_size); }
     [[nodiscard]] inline auto get_z() const { return make_span(z_coordinates, atoms_size); }
 
     // utility functions to get the ref to an atom element (read + write)
-    [[nodiscard]] inline auto& autodock_type(const int index) { return atom_autodock_type[index]; }
     [[nodiscard]] inline auto& is_aromatic(const int index) { return atom_is_aromatic[index]; }
     [[nodiscard]] inline auto& elements(const int index) { return atom_elements[index]; }
     [[nodiscard]] inline auto& x(const int index) { return x_coordinates[index]; }
     [[nodiscard]] inline auto& y(const int index) { return y_coordinates[index]; }
     [[nodiscard]] inline auto& z(const int index) { return z_coordinates[index]; }
     [[nodiscard]] inline auto& charge(const int index) { return atom_charge[index]; }
-    [[nodiscard]] inline auto& num_hbond(const int index) { return atom_num_hbond[index]; }
 
     // utility functions to get the ref to an atom element (read + write)
-    [[nodiscard]] inline auto* autodock_type() { return atom_autodock_type.data(); }
     [[nodiscard]] inline auto* is_aromatic() { return atom_is_aromatic.data(); }
     [[nodiscard]] inline auto* elements() { return atom_elements.data(); }
     [[nodiscard]] inline auto* x() { return x_coordinates.data(); }
     [[nodiscard]] inline auto* y() { return y_coordinates.data(); }
     [[nodiscard]] inline auto* z() { return z_coordinates.data(); }
     [[nodiscard]] inline auto* charge() { return atom_charge.data(); }
-    [[nodiscard]] inline auto* num_hbond() { return atom_num_hbond.data(); }
 
     // utility functions to get the span of the whole molecule (read only)
-    [[nodiscard]] inline const auto& autodock_type(const int index) const {
-      return atom_autodock_type[index];
-    }
     [[nodiscard]] inline const auto& is_aromatic(const int index) const { return atom_is_aromatic[index]; }
     [[nodiscard]] inline const auto& elements(const int index) const { return atom_elements[index]; }
     [[nodiscard]] inline const auto& x(const int index) const { return x_coordinates[index]; }
     [[nodiscard]] inline const auto& y(const int index) const { return y_coordinates[index]; }
     [[nodiscard]] inline const auto& z(const int index) const { return z_coordinates[index]; }
     [[nodiscard]] inline const auto& charge(const int index) const { return atom_charge[index]; }
-    [[nodiscard]] inline const auto& num_hbond(const int index) const { return atom_num_hbond[index]; }
+
+    template<class Payload>
+    void set_payload(Payload value) {
+      if (!payloads) payloads = std::make_shared<molecule_payloads>();
+      else if (!payloads.unique()) payloads = std::make_shared<molecule_payloads>(*payloads);
+      payloads->set<Payload>(std::move(value));
+    }
+
+    template<class Payload>
+    [[nodiscard]] const Payload& get_payload() const {
+      if (!payloads) throw std::invalid_argument("Ligand payload was not registered by the pipeline");
+      return payloads->get<Payload>();
+    }
+
+    template<class Payload>
+    [[nodiscard]] bool has_payload() const {
+      return payloads && payloads->contains<Payload>();
+    }
+
+    void clear_payloads() { payloads.reset(); }
 
     [[nodiscard]] inline auto& atom_name(const int index) { return atom_names[index]; }
 
@@ -192,10 +188,8 @@ namespace mudock {
     mudock::resize(y_coordinates, n_atoms);
     mudock::resize(z_coordinates, n_atoms);
     mudock::resize(bond_descriptions, n_bonds);
-    mudock::resize(atom_autodock_type, n_atoms);
     mudock::resize(atom_is_aromatic, n_atoms);
     mudock::resize(atom_charge, n_atoms);
-    mudock::resize(atom_num_hbond, n_atoms);
     mudock::resize(atom_names, n_atoms);
     mudock::resize(atom_sybyl_types, n_atoms);
 
@@ -221,10 +215,8 @@ namespace mudock {
     mudock::remove_atom(y_coordinates, index);
     mudock::remove_atom(z_coordinates, index);
     mudock::resize(bond_descriptions, index);
-    mudock::resize(atom_autodock_type, index);
     mudock::resize(atom_is_aromatic, index);
     mudock::resize(atom_charge, index);
-    mudock::resize(atom_num_hbond, index);
     mudock::remove_atom(atom_names, index);
     mudock::remove_atom(atom_sybyl_types, index);
 

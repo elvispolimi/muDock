@@ -5,8 +5,8 @@
 #include <filesystem>
 #include <format>
 #include <memory>
-#include <mudock/chem/autodock_ligand.hpp>
 #include <mudock/chem/autodock_grid.hpp>
+#include <mudock/chem/autodock_ligand.hpp>
 #include <mudock/compute/stages/adt_score.hpp>
 #include <mudock/format/reader.hpp>
 #include <mudock/log.hpp>
@@ -42,8 +42,14 @@ int main(int argc, char *argv[]) {
   mudock::autodock_grid adt_grid = load_autogrid_map_dpf(dpf_path);
 
   const auto ligand_path = get_ligand_path(dpf_path);
-  mudock::static_molecule ligand = mudock::parser<mudock::static_molecule>(ligand_path);
-  mudock::autodock_ligand adt_ligand{ligand};
+  mudock::input_metadata metadata;
+  mudock::static_molecule ligand =
+      mudock::parser_with_input_metadata<mudock::static_molecule>(ligand_path, &metadata);
+  mudock::ligand_payload_registry payload_registry;
+  mudock::register_autodock_payload(payload_registry);
+  payload_registry.build(ligand, metadata);
+  mudock::autodock_ligand adt_ligand{ligand, ligand.get_payload<mudock::autodock_payload>()};
+  assert(adt_ligand.torsdof() == ligand.get_payload<mudock::autodock_payload>().torsdof);
   const auto adt_score       = load_autodock_score(dpf_path);
   const auto adt_error_score = load_autodock_error_score(dpf_path);
 
