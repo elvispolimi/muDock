@@ -181,8 +181,8 @@ namespace mudock {
                   ref_x - transformed_x / atom_count,
                   ref_y - transformed_y / atom_count,
                   ref_z - transformed_z / atom_count);
-        rotate_molecule(x, y, z, count, genes[3], genes[4], genes[5]);
-        translate(x, y, z, count, genes[0], genes[1], genes[2]);
+        rotate_molecule(x, y, z, count, (*genes)[3], (*genes)[4], (*genes)[5]);
+        translate(x, y, z, count, (*genes)[0], (*genes)[1], (*genes)[2]);
       }
     }
   } // namespace
