@@ -1,6 +1,7 @@
 #include <algorithm>
 #include <cmath>
 #include <mudock/chem/autodock_ligand.hpp>
+#include <mudock/chem/grid_const.hpp>
 #include <mudock/chem/mehler_solmajer.hpp>
 #include <mudock/compute/stages/kernels/adt_score_kernel.hpp>
 #include <mudock/compute/stages/kernels/genetic_kernel.hpp>
