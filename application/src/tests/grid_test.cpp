@@ -11,6 +11,26 @@
 
 int main(int argc, char* argv[]) {
   namespace po = boost::program_options;
+  using four_dimensional_grid = mudock::
+      space_grid_t<mudock::md_container<std::vector<mudock::fp_type>, 4>, std::vector<mudock::fp_type>, 4>;
+  const mudock::point<mudock::fp_type, 4> min{mudock::fp_type{0},
+                                              mudock::fp_type{0},
+                                              mudock::fp_type{0},
+                                              mudock::fp_type{0}};
+  const mudock::point<mudock::fp_type, 4> max{mudock::fp_type{1},
+                                              mudock::fp_type{1},
+                                              mudock::fp_type{1},
+                                              mudock::fp_type{1}};
+  const mudock::point<mudock::fp_type, 4> center4{mudock::fp_type{0.5},
+                                                  mudock::fp_type{0.5},
+                                                  mudock::fp_type{0.5},
+                                                  mudock::fp_type{0.5}};
+  four_dimensional_grid
+      four_dimensional{min, max, center4, mudock::fp_type{1}, mudock::fp_type{1}, 2, 2, 2, 2};
+  four_dimensional.get(1, 1, 1, 1) = mudock::fp_type{42};
+  if (four_dimensional.get(max) != mudock::fp_type{42})
+    throw std::runtime_error("Four-dimensional space grid indexing failed");
+
   std::filesystem::path dpf_path{"rec.dpf"};
   po::options_description options("Available options");
   options.add_options()("help", "print this help message");
