@@ -48,7 +48,7 @@ namespace mudock {
 
         try {
           input_metadata metadata;
-          auto ligand = std::make_unique<static_molecule>(mudock::parser_with_input_metadata<format, static_molecule>(
+          auto ligand = std::make_unique<static_molecule>(mudock::parser<format, static_molecule>(
               mol,
               payload_registry != nullptr && payload_registry->requires_input_metadata() ? &metadata : nullptr));
           if (payload_registry != nullptr) payload_registry->build(*ligand, metadata);

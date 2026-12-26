@@ -59,7 +59,6 @@ namespace mudock {
   public:
     // functions to manage the geometry of a molecule
     void resize(const int n_atoms, int n_bonds);
-    void remove_atom(const int index);
     [[nodiscard]] constexpr auto num_atoms() const { return atoms_size; }
     [[nodiscard]] constexpr auto num_bonds() const { return bonds_size; }
     constexpr auto num_rotamers() const {
@@ -206,45 +205,4 @@ namespace mudock {
     atoms_size = n_atoms;
     bonds_size = n_bonds;
   }
-  template<class container_aliases>
-    requires is_container_specification<container_aliases>
-  void molecule<container_aliases>::remove_atom(const int index) {
-    // remove the target atom from all the containers
-    mudock::remove_atom(atom_elements, index);
-    mudock::remove_atom(x_coordinates, index);
-    mudock::remove_atom(y_coordinates, index);
-    mudock::remove_atom(z_coordinates, index);
-    mudock::resize(bond_descriptions, index);
-    mudock::resize(atom_is_aromatic, index);
-    mudock::resize(atom_charge, index);
-    mudock::remove_atom(atom_names, index);
-    mudock::remove_atom(atom_sybyl_types, index);
-
-    mudock::remove_atom(residue_ids, index);
-    mudock::remove_atom(residue_names, index);
-    mudock::remove_atom(atom_residue_types, index);
-    atoms_size--;
-
-    // now we need to update the bonds as well
-    auto end_loop = std::begin(bond_descriptions) + bonds_size;
-    for (auto bond_it{std::begin(bond_descriptions)}; bond_it != end_loop; ++bond_it) {
-      auto& source = bond_it->source;
-      auto& dest   = bond_it->dest;
-      if (source == index || dest == index) {
-        std::shift_left(bond_it, end_loop, 1);
-        --end_loop;
-      } else {
-        if (source > index) {
-          --source;
-        }
-        if (dest > index) {
-          --dest;
-        }
-      }
-    }
-    const auto new_bond_size = int{end_loop - std::begin(bond_descriptions)};
-    mudock::resize(bond_descriptions, new_bond_size);
-    bonds_size = new_bond_size;
-  }
-
 } // namespace mudock

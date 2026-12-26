@@ -17,7 +17,6 @@ list(
   "${header_path}/${header_prefix}/chem/residue_types.hpp"
   "${header_path}/${header_prefix}/chem/autodock_types.hpp"
   "${header_path}/${header_prefix}/chem/bond_types.hpp"
-  "${header_path}/${header_prefix}/chem/cleanup.hpp"
   "${header_path}/${header_prefix}/chem/elements.hpp"
   "${header_path}/${header_prefix}/chem/geom_ligand.hpp"
   "${header_path}/${header_prefix}/chem/grid_const.hpp"

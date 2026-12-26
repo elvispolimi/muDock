@@ -7,7 +7,6 @@
 #include <mudock/chem/autodock_parameters.hpp>
 #include <mudock/chem/autodock_types.hpp>
 #include <mudock/chem/bond_types.hpp>
-#include <mudock/chem/cleanup.hpp>
 #include <mudock/chem/elements.hpp>
 #include <mudock/chem/geom_ligand.hpp>
 #include <mudock/chem/grid_const.hpp>

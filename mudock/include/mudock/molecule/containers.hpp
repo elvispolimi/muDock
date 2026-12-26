@@ -63,19 +63,6 @@ namespace mudock {
     container.fill(value);
   }
 
-  // helper functions to remove an element by index
-  template<typename value_type>
-  inline void remove_atom(std::vector<value_type>& container, const int index) {
-    assert(container.size() > index);
-    std::shift_left(std::begin(container) + index, std::end(container), 1);
-    container.resize(container.size() - std::size_t{1});
-  }
-  template<typename value_type, std::size_t num_elements>
-  inline void remove_atom(std::array<value_type, num_elements>& container, const int index) {
-    assert(container.size() > index);
-    std::shift_left(std::begin(container) + index, std::end(container), 1);
-  }
-
   // helper functions to create a span from a container
   template<typename value_type>
   [[nodiscard]] inline auto make_span(std::vector<value_type>& container, const int size) {

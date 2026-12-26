@@ -29,7 +29,6 @@ namespace mudock {
 #if !defined(__CUDACC__) && !defined(__HIPCC__)
   template<typename queue_t,
            typename scoring_t,
-           typename geometry_t,
            typename buffer_type,
            bool LoadCommonData = true>
     requires std::derived_from<queue_t, queue> &&
@@ -38,7 +37,7 @@ namespace mudock {
   struct genetic: public docking<buffer_type, LoadCommonData> {
     static constexpr const char stage_name[] = "GENETIC";
     using scoring_stage = typename scoring_t::template stage<buffer_type, false>;
-    using geometry_stage = typename geometry_t::template stage<buffer_type, false>;
+    using geometry_stage = typename geometric::template stage<buffer_type, false>;
 
     genetic(std::shared_ptr<buffer_type> _data,
             const point3D placement_center,
