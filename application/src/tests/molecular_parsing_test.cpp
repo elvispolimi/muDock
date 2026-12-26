@@ -38,8 +38,7 @@ int main() {
                             "\nROOT\nENDROOT\nBRANCH 1 2\nENDBRANCH 1 2\nTORSDOF 1\n";
   mudock::input_metadata metadata;
   auto molecule =
-      mudock::parser_with_input_metadata<mudock::supported_format::PDBQT, mudock::static_molecule>(pdbqt,
-                                                                                                   &metadata);
+      mudock::parser<mudock::supported_format::PDBQT, mudock::static_molecule>(pdbqt, &metadata);
   assert(molecule.num_atoms() == 2);
   assert(!molecule.has_payload<mudock::autodock_payload>());
   assert(molecule.num_bonds() == 1);
@@ -64,7 +63,7 @@ int main() {
   const auto& autodock_data = molecule.get_payload<mudock::autodock_payload>();
   assert(autodock_data.atom_types.front() == mudock::autodock_ff::C);
   assert(molecule.get_payload<test_ligand_payload>().atom_count == 2);
-  mudock::autodock_ligand prepared_ligand{molecule, autodock_data};
+  mudock::autodock_ligand prepared_ligand{molecule};
   assert(std::abs(molecule.charge(0) + 0.1F) < 1e-6F);
   assert(prepared_ligand.Rii(0) == mudock::get_description(mudock::autodock_ff::C).Rii);
   assert(prepared_ligand.get_Rii().size() == 2);

@@ -55,7 +55,7 @@ int main(int argc, char* argv[]) {
   mudock::info("Reading and parsing ligand ", ligand_path, " ...");
   mudock::input_metadata metadata;
   auto ligand = std::make_shared<mudock::static_molecule>(
-      mudock::parser_with_input_metadata<mudock::static_molecule>(ligand_path, &metadata));
+      mudock::parser<mudock::static_molecule>(ligand_path, &metadata));
   mudock::ligand_payload_registry payload_registry;
   mudock::register_autodock_payload(payload_registry);
   payload_registry.build(*ligand, metadata);

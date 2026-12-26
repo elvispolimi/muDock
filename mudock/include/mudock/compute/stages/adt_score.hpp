@@ -154,7 +154,7 @@ namespace mudock {
       for (int ligand_index{0}; ligand_index < batch_ligands; ++ligand_index) {
         auto& ligand = *batch.molecules[ligand_index];
 
-        autodock_ligand adt_ligand{ligand, ligand.get_payload<autodock_payload>()};
+        autodock_ligand adt_ligand{ligand};
         torsion_corrections[static_cast<std::size_t>(ligand_index)] =
             static_cast<fp_type>(adt_ligand.torsdof() - ligand.num_rotamers()) *
             autodock_parameters::coeff_tors;

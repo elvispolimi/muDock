@@ -206,22 +206,20 @@ namespace mudock {
 
   template<>
   static_molecule parser<supported_format::PDBQT, static_molecule>(const std::string_view description) {
-    return parse_pdbqt_native<static_molecule>(description);
+    return parser<supported_format::PDBQT, static_molecule>(description, nullptr);
   }
   template<>
   dynamic_molecule parser<supported_format::PDBQT, dynamic_molecule>(const std::string_view description) {
-    return parse_pdbqt_native<dynamic_molecule>(description);
+    return parser<supported_format::PDBQT, dynamic_molecule>(description, nullptr);
   }
   template<>
-  static_molecule
-      parser_with_input_metadata<supported_format::PDBQT, static_molecule>(const std::string_view description,
-                                                                           input_metadata* metadata) {
+  static_molecule parser<supported_format::PDBQT, static_molecule>(const std::string_view description,
+                                                                   input_metadata* metadata) {
     return parse_pdbqt_native<static_molecule>(description, metadata);
   }
   template<>
-  dynamic_molecule parser_with_input_metadata<supported_format::PDBQT, dynamic_molecule>(
-      const std::string_view description,
-      input_metadata* metadata) {
+  dynamic_molecule parser<supported_format::PDBQT, dynamic_molecule>(const std::string_view description,
+                                                                     input_metadata* metadata) {
     return parse_pdbqt_native<dynamic_molecule>(description, metadata);
   }
   template<>

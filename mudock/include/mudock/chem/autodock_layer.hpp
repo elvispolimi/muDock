@@ -17,10 +17,10 @@ namespace mudock {
     template<typename T>
     using bonds_array_type = container_aliases::template bonds_size<T>;
 
-    explicit autodock_layer(molecule<container_aliases>& _molecule, const autodock_payload& payload)
-        : molecule_layer<container_aliases>(_molecule), payload(payload) {
+    explicit autodock_layer(molecule<container_aliases>& _molecule)
+        : molecule_layer<container_aliases>(_molecule) {
       resize_atom_data(_molecule.num_atoms());
-      prepare_atom_parameters();
+      prepare_atom_parameters(_molecule.get_payload<autodock_payload>());
     };
     [[nodiscard]] inline auto get_Rii() const {
       return make_span(atom_Rii, this->get_base_molecule().num_atoms());
@@ -72,16 +72,6 @@ namespace mudock {
       molecule<container_aliases>::resize(n_atoms, n_bonds);
     }
 
-    void remove_atom(const int index) {
-      mudock::remove_atom(atom_Rii, index);
-      mudock::remove_atom(atom_vol, index);
-      mudock::remove_atom(atom_solpar, index);
-      mudock::remove_atom(atom_epsii, index);
-      mudock::remove_atom(atom_Rij_hb, index);
-      mudock::remove_atom(atom_epsij_hb, index);
-      mudock::remove_atom(atom_num_hbond, index);
-      molecule<container_aliases>::remove_atom(index);
-    }
     [[nodiscard]] inline auto num_atoms() const { return this->get_base_molecule().num_atoms(); }
     [[nodiscard]] inline auto num_bonds() const { return this->get_base_molecule().num_bonds(); }
     [[nodiscard]] inline auto num_rotamers() const { return this->get_base_molecule().num_rotamers(); }
@@ -101,7 +91,6 @@ namespace mudock {
     [[nodiscard]] inline auto get_z() { return this->get_base_molecule().get_z(); }
 
   private:
-    const autodock_payload& payload;
     atoms_array_type<fp_type> atom_Rii;
     atoms_array_type<fp_type> atom_vol;
     atoms_array_type<fp_type> atom_solpar;
@@ -120,7 +109,7 @@ namespace mudock {
       mudock::resize(atom_num_hbond, num_atoms);
     }
 
-    void prepare_atom_parameters() {
+    void prepare_atom_parameters(const autodock_payload& payload) {
       if (payload.atom_types.size() != static_cast<std::size_t>(this->get_base_molecule().num_atoms()))
         throw std::invalid_argument("AutoDock payload does not match the ligand atom count");
       // fill the atom properties using the autodock force field

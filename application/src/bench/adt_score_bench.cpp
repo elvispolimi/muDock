@@ -42,7 +42,7 @@ int main(int argc, char* argv[]) {
           try {
             mudock::input_metadata metadata;
             auto ligand = std::make_unique<mudock::static_molecule>(
-                mudock::parser_with_input_metadata<format, mudock::static_molecule>(
+                mudock::parser<format, mudock::static_molecule>(
                     ligands_description[ligand_index], payload_registry.requires_input_metadata() ? &metadata : nullptr));
             payload_registry.build(*ligand, metadata);
             input_queue->enqueue(ligand);

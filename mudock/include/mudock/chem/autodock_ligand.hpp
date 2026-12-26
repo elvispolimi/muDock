@@ -5,8 +5,8 @@
 
 namespace mudock {
   struct autodock_ligand: public autodock_static_layer {
-    explicit autodock_ligand(static_molecule& _molecule, const autodock_payload& payload)
-        : autodock_static_layer(_molecule, payload) {
+    explicit autodock_ligand(static_molecule& _molecule)
+        : autodock_static_layer(_molecule) {
       prepare_ligand_scoring_data();
     };
     [[nodiscard]] inline auto non_bond_size() const { return non_bond_list_a1.size(); }

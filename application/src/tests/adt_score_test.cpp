@@ -44,11 +44,11 @@ int main(int argc, char *argv[]) {
   const auto ligand_path = get_ligand_path(dpf_path);
   mudock::input_metadata metadata;
   mudock::static_molecule ligand =
-      mudock::parser_with_input_metadata<mudock::static_molecule>(ligand_path, &metadata);
+      mudock::parser<mudock::static_molecule>(ligand_path, &metadata);
   mudock::ligand_payload_registry payload_registry;
   mudock::register_autodock_payload(payload_registry);
   payload_registry.build(ligand, metadata);
-  mudock::autodock_ligand adt_ligand{ligand, ligand.get_payload<mudock::autodock_payload>()};
+  mudock::autodock_ligand adt_ligand{ligand};
   assert(adt_ligand.torsdof() == ligand.get_payload<mudock::autodock_payload>().torsdof);
   const auto adt_score       = load_autodock_score(dpf_path);
   const auto adt_error_score = load_autodock_error_score(dpf_path);
