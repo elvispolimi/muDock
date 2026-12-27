@@ -20,7 +20,7 @@ namespace mudock {
     explicit autodock_layer(molecule<container_aliases>& _molecule)
         : molecule_layer<container_aliases>(_molecule) {
       resize_atom_data(_molecule.num_atoms());
-      prepare_atom_parameters(_molecule.get_payload<autodock_payload>());
+      prepare_atom_parameters(_molecule.template get_payload<autodock_payload>());
     };
     [[nodiscard]] inline auto get_Rii() const {
       return make_span(atom_Rii, this->get_base_molecule().num_atoms());
@@ -56,9 +56,12 @@ namespace mudock {
     [[nodiscard]] inline auto* epsij_hb() { return atom_epsij_hb.data(); }
     [[nodiscard]] inline const auto& num_hbond(const int index) const { return atom_num_hbond[index]; }
     [[nodiscard]] inline const auto& autodock_type(const int index) const {
-      return payload.atom_types[static_cast<std::size_t>(index)];
+      return this->get_base_molecule().template get_payload<autodock_payload>().atom_types[
+          static_cast<std::size_t>(index)];
     }
-    [[nodiscard]] inline int torsdof() const { return payload.torsdof; }
+    [[nodiscard]] inline int torsdof() const {
+      return this->get_base_molecule().template get_payload<autodock_payload>().torsdof;
+    }
 
     [[nodiscard]] inline const auto& Rii(const int index) const { return atom_Rii[index]; }
     [[nodiscard]] inline const auto& vol(const int index) const { return atom_vol[index]; }
